@@ -1,5 +1,11 @@
 # Changelog
 
+## Sequel Plus 2.0.8
+
+Upgrading from 2.0.7.
+
+- Version **2.0.8**.
+
 ## Sequel Plus 2.0.7
 
 Upgrading from 2.0.6.
