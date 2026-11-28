@@ -46,6 +46,7 @@
 #import "SPSplitView.h"
 #import "SPQueryController.h"
 #import "SPWindowController.h"
+#import "SPFavoriteTextFieldCell.h"
 #import "SPNavigatorController.h"
 #import "SPSQLParser.h"
 #import "SPTableData.h"
@@ -3950,6 +3951,13 @@ static BOOL isOSAtLeast10_14;
 #pragma mark -
 #pragma mark Titlebar Methods
 
+/// The connection's name while connected to a production connection (the window's PRODUCTION band), else nil.
+- (NSString *)productionBannerName
+{
+	if (!_isConnected || [connectionController isConnecting] || ![connectionController production]) return nil;
+	return [self name];
+}
+
 /**
  * Update the window title.
  */
@@ -3980,7 +3988,7 @@ static BOOL isOSAtLeast10_14;
 		tabTitle = windowTitle;
 	} 
 	else {
-		tabColor = [[SPFavoriteColorSupport sharedInstance] colorForIndex:[connectionController colorIndex]];
+		tabColor = [connectionController production] ? [SPFavoriteTextFieldCell productionColor] : [[SPFavoriteColorSupport sharedInstance] colorForIndex:[connectionController colorIndex]];
 		
 		windowTitle = [NSMutableString string];
 		tabTitle = [NSMutableString string];
@@ -4018,6 +4026,11 @@ static BOOL isOSAtLeast10_14;
 			[windowTitle appendFormat:@"/%@", [self table]];
 			if ([tabTitle length]) [tabTitle appendString:@"/"];
 			[tabTitle appendString:[self table]];
+		}
+
+		// A production connection's tab says so (as Sequel Plus for Android)
+		if ([connectionController production]) {
+			[tabTitle insertString:([tabTitle length] ? NSLocalizedString(@"PRODUCTION · ", @"tab label prefix for a production connection") : NSLocalizedString(@"PRODUCTION", @"tab label for a production connection")) atIndex:0];
 		}
 	}
 	
@@ -4703,6 +4716,7 @@ static BOOL isOSAtLeast10_14;
 		[connection setObject:[self host] forKey:@"host"];
 		[connection setObject:[self user] forKey:@"user"];
 		if([connectionController colorIndex] >= 0)                              [connection setObject:[NSNumber numberWithInteger:[connectionController colorIndex]] forKey:SPFavoriteColorIndexKey];
+		if([connectionController production])                                   [connection setObject:@YES forKey:SPFavoriteProductionKey];
 		if([connectionController port] && [[connectionController port] length]) [connection setObject:[NSNumber numberWithInteger:[[connectionController port] integerValue]] forKey:@"port"];
 		if([[self database] length])                                            [connection setObject:[self database] forKey:@"database"];
 
@@ -4863,6 +4877,7 @@ static BOOL isOSAtLeast10_14;
 	if ([connection objectForKey:@"host"])                 [connectionController setHost:[connection objectForKey:@"host"]];
 	if ([connection objectForKey:@"port"])                 [connectionController setPort:[NSString stringWithFormat:@"%ld", (long)[[connection objectForKey:@"port"] integerValue]]];
 	if ([connection objectForKey:SPFavoriteColorIndexKey]) [connectionController setColorIndex:[(NSNumber *)[connection objectForKey:SPFavoriteColorIndexKey] integerValue]];
+	[connectionController setProduction:[[connection objectForKey:SPFavoriteProductionKey] boolValue]];
 
 	// Set SSL details
 	if ([connection objectForKey:@"useSSL"])                            [connectionController setUseSSL:[[connection objectForKey:@"useSSL"] intValue]];

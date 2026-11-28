@@ -28,6 +28,7 @@ typedef NS_ENUM(NSInteger, SPConnectionEngine) {
 @property (readwrite, retain) NSString *port;
 @property (readwrite, assign) NSInteger useSSL;
 @property (readwrite, assign) NSInteger colorIndex;
+@property (readwrite, assign) BOOL production;
 @property (readwrite, assign) NSInteger sslKeyFileLocationEnabled;
 @property (readwrite, retain) NSString *sslKeyFileLocation;
 @property (readwrite, assign) NSInteger sslCertificateFileLocationEnabled;

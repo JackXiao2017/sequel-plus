@@ -466,7 +466,7 @@ static const CGFloat SPPostgresDatabasesOptionRowHeight = 26;
 
 + (NSArray *)_formKeys
 {
-	return @[@"type", @"name", @"host", @"user", @"password", @"database", @"socket", @"port", @"useSSL", @"colorIndex",
+	return @[@"type", @"name", @"host", @"user", @"password", @"database", @"socket", @"port", @"useSSL", @"colorIndex", @"production",
 	         @"sslKeyFileLocationEnabled", @"sslKeyFileLocation", @"sslCertificateFileLocationEnabled", @"sslCertificateFileLocation",
 	         @"sslCACertFileLocationEnabled", @"sslCACertFileLocation",
 	         @"sshHost", @"sshUser", @"sshPassword", @"sshKeyLocationEnabled", @"sshKeyLocation", @"sshPort"];
@@ -776,6 +776,7 @@ static const CGFloat SPPostgresDatabasesOptionRowHeight = 26;
 	[host setDatabase:SPPGOrEmpty([favorite database])];
 	[host setSocket:SPPGOrEmpty([favorite socketPath])];
 	[host setColorIndex:[favorite colorIndex]];
+	[host setProduction:[favorite production]];
 
 	[host setUseSSL:([favorite useSSL] ? NSOnState : NSOffState)];
 	[self setShowAllDatabases:[favorite showAllDatabases]];
@@ -814,6 +815,7 @@ static const CGFloat SPPostgresDatabasesOptionRowHeight = 26;
 	[favorite setDatabase:SPPGNonEmpty([host database])];
 	[favorite setSocketPath:SPPGNonEmpty([host socket])];
 	[favorite setColorIndex:[host colorIndex]];
+	[favorite setProduction:[host production]];
 
 	[favorite setUseSSL:([host useSSL] == NSOnState)];
 	[favorite setShowAllDatabases:showAllDatabases];

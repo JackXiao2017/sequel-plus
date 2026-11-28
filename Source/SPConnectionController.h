@@ -81,6 +81,7 @@
 	NSString *socket;
 	NSString *port;
 	NSInteger colorIndex;
+	BOOL production;
 	BOOL useCompression;
 	
 	// SSL details
@@ -191,6 +192,9 @@
 	BOOL isApplyingFavoritesFilter;
 	BOOL isLayingOutConnectionDetails;
 #endif
+
+	// The "Production" checkbox under each form's colour row (see -_addProductionOptionToForms)
+	NSMutableArray *productionCheckboxes;
 }
 
 @property (readwrite, assign) id <SPConnectionControllerDelegateProtocol, NSObject> delegate;
@@ -204,6 +208,9 @@
 @property (readwrite, retain) NSString *port;
 @property (readwrite, assign) NSInteger useSSL;
 @property (readwrite, assign) NSInteger colorIndex;
+/// A production connection (SPFavoriteProductionKey): a PRODUCTION badge in the favorites list, a red tab and a
+/// PRODUCTION band in the window while connected.
+@property (readwrite, assign) BOOL production;
 @property (readwrite, assign) NSInteger sslKeyFileLocationEnabled;
 @property (readwrite, retain) NSString *sslKeyFileLocation;
 @property (readwrite, assign) NSInteger sslCertificateFileLocationEnabled;

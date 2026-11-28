@@ -29,6 +29,7 @@
 //  More info at <https://github.com/sequelpro/sequelpro>
 
 #import "SPWindowController.h"
+#import "SPFavoriteTextFieldCell.h"
 #import "SPDatabaseDocument.h"
 #import "SPAppController.h"
 #import "PSMTabDragAssistant.h"
@@ -41,6 +42,7 @@
 @interface SPWindowController ()
 
 - (void)_setUpTabBar;
+- (void)_updateProductionBand;
 - (void)_updateProgressIndicatorForItem:(NSTabViewItem *)theItem;
 - (void)_switchOutSelectedTableDocument:(SPDatabaseDocument *)newDoc;
 - (void)_switchOutSelectedDocument:(id <SPWindowTabDocument>)newDoc;
@@ -474,7 +476,7 @@
 	BOOL collapse = NO;
  
 	if (selectedTableDocument.getConnection) {
-		if (selectedTableDocument.connectionController.colorIndex != -1) {
+		if (selectedTableDocument.connectionController.colorIndex != -1 || selectedTableDocument.connectionController.production) {
 			collapse = YES;
 		}
 	}
@@ -487,6 +489,52 @@
 	tabBar.heightCollapsed = collapse ? 8 : 1;
 	
 	[tabBar update];
+
+	[self _updateProductionBand];
+}
+
+/**
+ * The red "PRODUCTION · <name>" band under the toolbar (a titlebar accessory, so the content area makes room),
+ * shown while the selected tab's connection is a production connection (-productionBannerName), as Sequel Plus for Android.
+ */
+- (void)_updateProductionBand
+{
+	NSString *bannerName = nil;
+	if ([selectedTabDocument respondsToSelector:@selector(productionBannerName)]) bannerName = [selectedTabDocument productionBannerName];
+
+	if (!bannerName) {
+		if (productionBand && ![productionBand isHidden]) [productionBand setHidden:YES];
+		return;
+	}
+
+	if (!productionBand) {
+		NSView *band = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 22)] autorelease];
+		[band setWantsLayer:YES];
+		[[band layer] setBackgroundColor:[[SPFavoriteTextFieldCell productionColor] CGColor]];
+
+		productionBandLabel = [[NSTextField labelWithString:@""] retain];
+		[productionBandLabel setFont:[NSFont boldSystemFontOfSize:[NSFont smallSystemFontSize]]];
+		[productionBandLabel setTextColor:[NSColor whiteColor]];
+		[productionBandLabel setLineBreakMode:NSLineBreakByTruncatingTail];
+		[productionBandLabel setTranslatesAutoresizingMaskIntoConstraints:NO];
+		[band addSubview:productionBandLabel];
+		[NSLayoutConstraint activateConstraints:@[
+			[[productionBandLabel leadingAnchor] constraintEqualToAnchor:[band leadingAnchor] constant:12],
+			[[productionBandLabel trailingAnchor] constraintLessThanOrEqualToAnchor:[band trailingAnchor] constant:-12],
+			[[productionBandLabel centerYAnchor] constraintEqualToAnchor:[band centerYAnchor]],
+			[[band heightAnchor] constraintEqualToConstant:22],
+		]];
+
+		productionBand = [[NSTitlebarAccessoryViewController alloc] init];
+		[productionBand setLayoutAttribute:NSLayoutAttributeBottom];
+		[productionBand setView:band];
+		[productionBand setHidden:YES];
+		[[self window] addTitlebarAccessoryViewController:productionBand];
+	}
+
+	[productionBandLabel setStringValue:[NSString stringWithFormat:NSLocalizedString(@"PRODUCTION · %@", @"window band for a production connection: connection name"), bannerName]];
+	[[productionBand view] setToolTip:NSLocalizedString(@"This tab is connected to a production connection.", @"production band tooltip")];
+	if ([productionBand isHidden]) [productionBand setHidden:NO];
 }
 
 #pragma mark -
@@ -1127,6 +1175,8 @@
 	[tabBar destroyAnimations];
 	
 	SPClear(managedDatabaseConnections);
+	SPClear(productionBand);
+	SPClear(productionBandLabel);
 	
 	[super dealloc];
 }

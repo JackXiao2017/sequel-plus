@@ -135,6 +135,7 @@ static BOOL isOSAtLeast10_7;
 - (NSString *)_generateNameForConnection;
 
 - (void)_startEditingConnection;
+- (void)_addProductionOptionToForms;
 
 - (void)_documentWillClose:(NSNotification *)notification;
 
@@ -176,6 +177,7 @@ static const NSInteger SPFavoritesFolderMenuItemTag = 7311;
 @synthesize socket;
 @synthesize port;
 @synthesize colorIndex;
+@synthesize production;
 @synthesize useSSL;
 @synthesize sslKeyFileLocationEnabled;
 @synthesize sslKeyFileLocation;
@@ -847,6 +849,7 @@ static const NSInteger SPFavoritesFolderMenuItemTag = 7311;
 	[self setSocket:([fav objectForKey:SPFavoriteSocketKey] ? [fav objectForKey:SPFavoriteSocketKey] : @"")];
 	[self setUser:([fav objectForKey:SPFavoriteUserKey] ? [fav objectForKey:SPFavoriteUserKey] : @"")];
 	[self setColorIndex:([fav objectForKey:SPFavoriteColorIndexKey]? [[fav objectForKey:SPFavoriteColorIndexKey] integerValue] : -1)];
+	[self setProduction:[[fav objectForKey:SPFavoriteProductionKey] boolValue]];
 	[self setPort:([fav objectForKey:SPFavoritePortKey] ? [fav objectForKey:SPFavoritePortKey] : @"")];
 	[self setDatabase:([fav objectForKey:SPFavoriteDatabaseKey] ? [fav objectForKey:SPFavoriteDatabaseKey] : @"")];
 	[postgresAdapter setShowAllDatabases:([fav objectForKey:SPFavoriteShowAllDatabasesKey] ? [[fav objectForKey:SPFavoriteShowAllDatabasesKey] boolValue] : YES)];
@@ -1470,6 +1473,8 @@ static const NSInteger SPFavoritesFolderMenuItemTag = 7311;
 	// Saved only when off (a favorite without it shows all databases)
 	_setOrRemoveKey(SPFavoriteShowAllDatabasesKey, ([self showAllDatabases] ? nil : @NO));
 	[theFavorite setObject:[NSNumber numberWithInteger:[self colorIndex]] forKey:SPFavoriteColorIndexKey];
+	// Saved only when on (a favorite without it is not production)
+	_setOrRemoveKey(SPFavoriteProductionKey, ([self production] ? @YES : nil));
 	// SSL details
 	[theFavorite setObject:[NSNumber numberWithInteger:[self useSSL]] forKey:SPFavoriteUseSSLKey];
 	[theFavorite setObject:[NSNumber numberWithInteger:[self sslKeyFileLocationEnabled]] forKey:SPFavoriteSSLKeyFileLocationEnabledKey];
@@ -2723,6 +2728,7 @@ static NSComparisonResult _compareFavoritesUsingKey(id favorite1, id favorite2, 
 		[cell setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
 		[favoriteCell setImage:[SPPostgresConnectionScreenAdapter favoriteImage]];
 		[favoriteCell setLabelColor:[postgresAdapter labelColorForNode:item]];
+		[favoriteCell setShowsProductionBadge:[[postgresAdapter favoriteForNode:item] production]];
 		if (isEditingConnection && [outlineView rowForItem:item] == [outlineView selectedRow]) {
 			NSMutableAttributedString *editedCellString = [[cell attributedStringValue] mutableCopy];
 			[editedCellString addAttribute:NSForegroundColorAttributeName value:[NSColor colorWithDeviceWhite:0.25f alpha:1.f] range:NSMakeRange(0, [editedCellString length])];
@@ -2734,6 +2740,9 @@ static NSComparisonResult _compareFavoritesUsingKey(id favorite1, id favorite2, 
 
 	// Draw entries with the small system font by default
 	[cell setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+
+	// The PRODUCTION badge: MySQL favorites saved as production (groups and Quick Connect never)
+	[favoriteCell setShowsProductionBadge:(![node isGroup] && [[node parentNode] parentNode] && [[[[node representedObject] nodeFavorite] objectForKey:SPFavoriteProductionKey] boolValue])];
 
 	// Set an image as appropriate; the quick connect image for that entry, no image for other
 	// top-level items, the folder image for group nodes, or the database image for other nodes.
@@ -3157,6 +3166,66 @@ static NSComparisonResult _compareFavoritesUsingKey(id favorite1, id favorite2, 
 	[self _startEditingConnection];
 }
 
+#pragma mark -
+#pragma mark Production
+
+/// Height of the row the Production checkbox takes, under the colour row.
+static const CGFloat SPProductionOptionRowHeight = 26;
+
+/**
+ * Adds a "Production" checkbox, bound to `production`, in a row under the colour selector of each form (standard,
+ * socket, SSH), as the Postgres adapter adds Show all databases under the Database field: the form grows at the
+ * bottom, the colour row and those above it move up by the row (keeping their place from the top), and the form's
+ * siblings below it (the SSL details) move down.
+ */
+- (void)_addProductionOptionToForms
+{
+	if (productionCheckboxes) return;
+	productionCheckboxes = [[NSMutableArray alloc] init];
+
+	for (SPColorSelectorView *colorField in @[standardColorField, socketColorField, sshColorField]) {
+		NSView *container = [colorField superview];
+		NSView *tabItemView = [container superview];
+		if (!container || !tabItemView) continue;
+
+		NSRect colorFrame = [colorField frame];
+		NSMutableArray *above = [NSMutableArray array];
+		for (NSView *view in [container subviews]) {
+			if (NSMinY([view frame]) >= NSMinY(colorFrame) - 4) [above addObject:view];
+		}
+		NSMutableArray *below = [NSMutableArray array];
+		for (NSView *sibling in [tabItemView subviews]) {
+			if (sibling != container && NSMaxY([sibling frame]) <= NSMinY([container frame]) + 1) [below addObject:sibling];
+		}
+
+		NSButton *checkbox = [NSButton checkboxWithTitle:NSLocalizedString(@"Production", @"connection: production checkbox")
+		                                          target:self action:@selector(productionCheckboxChanged:)];
+		[checkbox setToolTip:NSLocalizedString(@"A production connection: its favorite shows a PRODUCTION badge, and its window a red tab and a PRODUCTION band.", @"connection: production checkbox tooltip")];
+		[checkbox setFrame:NSMakeRect(NSMinX(colorFrame) - 2, NSMinY(colorFrame) - 2, NSWidth(colorFrame) + 4, 18)];
+		[checkbox bind:NSValueBinding toObject:self withKeyPath:@"production" options:nil];
+
+		BOOL autoresizes = [container autoresizesSubviews];
+		[container setAutoresizesSubviews:NO];
+		NSRect frame = [container frame];
+		frame.origin.y -= SPProductionOptionRowHeight;
+		frame.size.height += SPProductionOptionRowHeight;
+		[container setFrame:frame];
+		[container setAutoresizesSubviews:autoresizes];
+
+		for (NSView *view in above) [view setFrameOrigin:NSMakePoint(NSMinX([view frame]), NSMinY([view frame]) + SPProductionOptionRowHeight)];
+		for (NSView *view in below) [view setFrameOrigin:NSMakePoint(NSMinX([view frame]), NSMinY([view frame]) - SPProductionOptionRowHeight)];
+
+		[container addSubview:checkbox];
+		[productionCheckboxes addObject:checkbox];
+	}
+}
+
+/// The Production checkbox (any form) changed: an edit of the form, like the colour.
+- (IBAction)productionCheckboxChanged:(id)sender
+{
+	[self _startEditingConnection];
+}
+
 /// The Show all databases checkbox (MySQL and PostgreSQL forms) changed
 - (void)postgresFormDidChange
 {
@@ -3538,6 +3607,8 @@ static NSComparisonResult _compareFavoritesUsingKey(id favorite1, id favorite2, 
 	[nibLoader instantiateNibWithOwner:self topLevelObjects:&connectionViewTopLevelObjects];
 	[nibObjectsToRelease addObjectsFromArray:connectionViewTopLevelObjects];
 	[nibLoader release];
+
+	[self _addProductionOptionToForms];
 
 #endif
 }
@@ -4145,6 +4216,9 @@ static const CGFloat SPFavoritesFilterBarHeight = 28;
 	SPClear(quickConnectCell);
 #endif
     
+	for (NSButton *checkbox in productionCheckboxes) [checkbox unbind:NSValueBinding];
+	SPClear(productionCheckboxes);
+
 	for (id retainedObject in nibObjectsToRelease) [retainedObject release];
 
 	SPClear(nibObjectsToRelease);

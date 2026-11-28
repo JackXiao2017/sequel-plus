@@ -22,6 +22,7 @@
 #import "SPPostgresQueryController.h"
 #import "SPQueryScriptStore.h"
 #import "SPPostgresFavoritesStore.h"
+#import "SPFavoriteTextFieldCell.h"
 #import "SPPostgresTextView.h"
 #import "SPPostgresHelp.h"
 #import "SPPostgresHistory.h"
@@ -1761,6 +1762,11 @@ static BOOL SPPostgresPaneIsInScope(NSString *pane)
 	return [self windowTitleString];
 }
 
+- (NSString *)productionBannerName
+{
+	return [favorite production] ? [self _connectionName] : nil;
+}
+
 /// The other open Postgres tabs of this window with the same connection name.
 - (NSArray *)_namesakeTabs
 {
@@ -1779,13 +1785,15 @@ static BOOL SPPostgresPaneIsInScope(NSString *pane)
 
 /**
  * The favorite name, plus @"/<database>" while another Postgres tab of the window has the same name
- * (as MySQL tabs add the database to tell connections to the same server apart).
+ * (as MySQL tabs add the database to tell connections to the same server apart); "PRODUCTION · " before it for a
+ * production connection (as MySQL tabs, and Sequel Plus for Android).
  */
 - (NSString *)tabLabel
 {
 	NSString *name = [self _connectionName];
-	if ([currentDatabase length] && [[self _namesakeTabs] count]) return [NSString stringWithFormat:@"%@/%@", name, currentDatabase];
-	return name;
+	NSString *label = ([currentDatabase length] && [[self _namesakeTabs] count]) ? [NSString stringWithFormat:@"%@/%@", name, currentDatabase] : name;
+	if ([favorite production]) label = [NSLocalizedString(@"PRODUCTION · ", @"tab label prefix for a production connection") stringByAppendingString:label];
+	return label;
 }
 
 /// Tab label (see -tabLabel) and colour (favorite colour); the window title too when this tab is selected.
@@ -1794,7 +1802,8 @@ static BOOL SPPostgresPaneIsInScope(NSString *pane)
 	if (tornDown) return;
 
 	[parentTabViewItem setLabel:[self tabLabel]];
-	[parentTabViewItem setColor:[[SPFavoriteColorSupport sharedInstance] colorForIndex:[favorite colorIndex]]];
+	// A production connection's tab is red (as MySQL tabs, and Sequel Plus for Android)
+	[parentTabViewItem setColor:([favorite production] ? [SPFavoriteTextFieldCell productionColor] : [[SPFavoriteColorSupport sharedInstance] colorForIndex:[favorite colorIndex]])];
 
 	// Namesakes need the database in their labels too, also when this tab was added without being
 	// selected (the window controller then only asks this tab to update)

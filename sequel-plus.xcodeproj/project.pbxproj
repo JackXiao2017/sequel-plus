@@ -29,6 +29,7 @@
 		05ACCB30F3121089D612D0EB /* SPPostgresCopyTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 066C215977DC6BD382D6D0E2 /* SPPostgresCopyTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		078D0B232803750E17FBA527 /* SPPostgresTableDataTests.m in Sources */ = {isa = PBXBuildFile; fileRef = AB811C0F7FB7BEFD427161E1 /* SPPostgresTableDataTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		07A6B940C317377846A1CAD3 /* SPPostgresShowAllDatabasesTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 11C9C69A4350720D7A7CAED2 /* SPPostgresShowAllDatabasesTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		F60A309ACB9B19291F849319 /* SPProductionFlagTests.m in Sources */ = {isa = PBXBuildFile; fileRef = D9774500831DFA6361F880F4 /* SPProductionFlagTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		08CC44DC4542C7E1E4409FF7 /* SPPostgresUsersControllerTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 23AE544AAFBF8A0D1B3B351D /* SPPostgresUsersControllerTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		0A8F0EF774DF09A7FE4E5906 /* SPPostgresHelp.m in Sources */ = {isa = PBXBuildFile; fileRef = A94F5998D1A1C967F840E62B /* SPPostgresHelp.m */; };
 		0BE3C22759574157B6CA52FC /* SPPostgresSequencesTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 1AE4907395CE12F6A12FECEF /* SPPostgresSequencesTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
@@ -904,6 +905,7 @@
 		11C2109D1180E70800758039 /* SPDatabaseRename.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = SPDatabaseRename.m; sourceTree = "<group>"; };
 		11C210DE1180E9B800758039 /* SPDatabaseRenameTest.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = SPDatabaseRenameTest.m; sourceTree = "<group>"; };
 		11C9C69A4350720D7A7CAED2 /* SPPostgresShowAllDatabasesTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresShowAllDatabasesTests.m; path = PostgresTests/SPPostgresShowAllDatabasesTests.m; sourceTree = SOURCE_ROOT; };
+		D9774500831DFA6361F880F4 /* SPProductionFlagTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPProductionFlagTests.m; path = PostgresTests/SPProductionFlagTests.m; sourceTree = SOURCE_ROOT; };
 		11D44DEF118F5887002AA43C /* OCMock.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = OCMock.framework; path = Frameworks/OCMock.framework; sourceTree = "<group>"; };
 		124D9A9F5AFA0EF1E0E6BD5E /* SPPostgresSchemaSheet.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPPostgresSchemaSheet.h; path = Source/Postgres/SPPostgresSchemaSheet.h; sourceTree = SOURCE_ROOT; };
 		1264FE92E2CFDB19E5E0A6A8 /* SPValueFormatter.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Source/SPValueFormatter.m; sourceTree = SOURCE_ROOT; };
@@ -3363,6 +3365,7 @@
 				5589FA885D33A1B8A2E28943 /* SPImageAndTextCellTests.m */,
 				618B5B5AF4DBA7A68A11925C /* SPFavoritesFilterTests.m */,
 				11C9C69A4350720D7A7CAED2 /* SPPostgresShowAllDatabasesTests.m */,
+				D9774500831DFA6361F880F4 /* SPProductionFlagTests.m */,
 				EE545748A44279596B8168E4 /* SPMySQLStorageReducerTests.m */,
 				1664D321013B4651661E6957 /* SPConnectionScreenLayoutTests.m */,
 				0D176A45B7F7154591C35073 /* SPMySQLFieldEditorSheetTests.m */,
@@ -4396,6 +4399,7 @@
 				E06596620050CF4244D41BCF /* SPImageAndTextCellTests.m in Sources */,
 				BA9BEBF95D1186F72F92C0DD /* SPFavoritesFilterTests.m in Sources */,
 				07A6B940C317377846A1CAD3 /* SPPostgresShowAllDatabasesTests.m in Sources */,
+				F60A309ACB9B19291F849319 /* SPProductionFlagTests.m in Sources */,
 				0118EF24D146D8BC7919C98A /* SPMySQLStorageReducerTests.m in Sources */,
 				6DF85742E8C3E2B49B8E843C /* SPConnectionScreenLayoutTests.m in Sources */,
 				2C81AB038F336366B8074887 /* SPMySQLFieldEditorSheetTests.m in Sources */,

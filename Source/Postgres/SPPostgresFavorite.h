@@ -17,6 +17,8 @@ __attribute__((visibility("default")))
 @property (nonatomic, copy) NSString *favoriteID;
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, assign) NSInteger colorIndex;
+/// A production connection: a PRODUCTION badge in the favorites list, a red tab and a PRODUCTION band in the window.
+@property (nonatomic, assign) BOOL production;
 @property (nonatomic, assign) SPPostgresConnectionType type;
 @property (nonatomic, copy) NSString *host;
 @property (nonatomic, assign) NSUInteger port;

@@ -308,6 +308,7 @@ NSString *SPFavoriteHostKey                              = @"host";
 NSString *SPFavoritePortKey                              = @"port";
 NSString *SPFavoriteUserKey                              = @"user";
 NSString *SPFavoriteColorIndexKey                        = @"colorIndex";
+NSString *SPFavoriteProductionKey                        = @"production";
 NSString *SPFavoriteTypeKey                              = @"type";
 NSString *SPFavoriteSocketKey                            = @"socket";
 NSString *SPFavoriteSSHHostKey                           = @"sshHost";

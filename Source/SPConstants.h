@@ -517,6 +517,8 @@ extern NSString *SPFavoriteHostKey;
 extern NSString *SPFavoritePortKey;
 extern NSString *SPFavoriteUserKey;
 extern NSString *SPFavoriteColorIndexKey;
+/// YES: a production connection (red PRODUCTION badge, tab and band). Saved only when on; read by Sequel Plus for Android too.
+extern NSString *SPFavoriteProductionKey;
 extern NSString *SPFavoriteTypeKey;
 extern NSString *SPFavoriteSocketKey;
 extern NSString *SPFavoriteSSHHostKey;

@@ -50,6 +50,7 @@ extern BOOL isOSAtLeast10_10_0(void);
 
 	cell->drawsDividerUnderCell = drawsDividerUnderCell;
 	cell->labelColor            = [labelColor copyWithZone:zone];
+	cell->showsProductionBadge  = showsProductionBadge;
     
 	return cell;
 }
@@ -73,11 +74,52 @@ extern BOOL isOSAtLeast10_10_0(void);
 }
 
 @synthesize labelColor;
+@synthesize showsProductionBadge;
+
++ (NSColor *)productionColor
+{
+	// As Sequel Plus for Android: #C62828 with white text, in light and dark mode
+	return [NSColor colorWithSRGBRed:0xC6 / 255.0 green:0x28 / 255.0 blue:0x28 / 255.0 alpha:1.0];
+}
+
+/// The badge's text, small bold white.
+static NSAttributedString *SPProductionBadgeText(void)
+{
+	static NSAttributedString *text = nil;
+	if (!text) {
+		text = [[NSAttributedString alloc] initWithString:NSLocalizedString(@"PRODUCTION", @"favorites list: production badge")
+		                                       attributes:@{NSFontAttributeName: [NSFont boldSystemFontOfSize:8.5],
+		                                                    NSForegroundColorAttributeName: [NSColor whiteColor]}];
+	}
+	return text;
+}
+
+/// Draws the badge at the right of cellFrame; returns the frame left for the name.
+- (NSRect)_drawProductionBadgeInFrame:(NSRect)cellFrame
+{
+	NSAttributedString *text = SPProductionBadgeText();
+	NSSize textSize = [text size];
+	CGFloat badgeWidth = ceil(textSize.width) + 8;
+	CGFloat badgeHeight = MIN(ceil(textSize.height) + 2, NSHeight(cellFrame) - 2);
+	if (badgeWidth + 40 > NSWidth(cellFrame)) return cellFrame; // too narrow: the name first
+
+	NSRect badge = NSMakeRect(NSMaxX(cellFrame) - badgeWidth - 4, NSMidY(cellFrame) - badgeHeight / 2, badgeWidth, badgeHeight);
+	[[[self class] productionColor] set];
+	[[NSBezierPath bezierPathWithRoundedRect:badge xRadius:3 yRadius:3] fill];
+	NSPoint textOrigin = NSMakePoint(NSMidX(badge) - textSize.width / 2, NSMidY(badge) - textSize.height / 2);
+	[text drawAtPoint:textOrigin];
+
+	NSRect rest = cellFrame;
+	rest.size.width = NSMinX(badge) - 4 - NSMinX(cellFrame);
+	return rest;
+}
 
 #pragma mark -
 
 - (void)drawWithFrame:(NSRect)cellFrame inView:(NSView *)controlView
 {
+	if (showsProductionBadge) cellFrame = [self _drawProductionBadgeInFrame:cellFrame];
+
 	if(labelColor) {
 		CGFloat round = (cellFrame.size.height/2);
 		NSBezierPath *bg = [NSBezierPath bezierPathWithRoundedRect:cellFrame xRadius:round yRadius:round];

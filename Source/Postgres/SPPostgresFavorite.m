@@ -2,7 +2,7 @@
 
 @implementation SPPostgresFavorite
 
-@synthesize favoriteID, name, colorIndex, type, host, port, user, database, socketPath;
+@synthesize favoriteID, name, colorIndex, production, type, host, port, user, database, socketPath;
 @synthesize useSSL, showAllDatabases, sslCACertPath, sslCertPath, sslKeyPath;
 @synthesize sshHost, sshUser, sshPort, sshKeyPath;
 
@@ -42,6 +42,7 @@
 	copy.favoriteID = favoriteID;
 	copy.name = name;
 	copy.colorIndex = colorIndex;
+	copy.production = production;
 	copy.type = type;
 	copy.host = host;
 	copy.port = port;
@@ -69,6 +70,8 @@
 	put(@"id", favoriteID);
 	put(@"name", name);
 	put(@"colorIndex", @(colorIndex));
+	// Saved only when on (off is the default, as for favorites saved before the option)
+	if (production) put(@"production", @YES);
 	put(@"type", @((NSInteger)type));
 	put(@"host", host);
 	put(@"port", @(port));
@@ -105,6 +108,7 @@
 	if ([str(@"id") length]) f.favoriteID = str(@"id");
 	f.name = str(@"name");
 	if (num(@"colorIndex")) f.colorIndex = [num(@"colorIndex") integerValue];
+	f.production = [num(@"production") boolValue];
 	if (num(@"type")) f.type = (SPPostgresConnectionType)[num(@"type") integerValue];
 	f.host = str(@"host");
 	if (num(@"port")) f.port = [num(@"port") unsignedIntegerValue];

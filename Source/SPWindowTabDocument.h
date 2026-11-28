@@ -44,6 +44,10 @@
  */
 - (NSString *)tabToolTip;
 
+/// The connection's name while it is a production connection, else nil: the window shows a red
+/// "PRODUCTION · <name>" band under the toolbar while this tab is selected.
+- (NSString *)productionBannerName;
+
 /**
  * Sent just before the tab is closed by -[SPWindowController replaceTabDocument:withDocument:]
  * (its place taken by another document), so -parentTabDidClose can tell that close from the user's.
