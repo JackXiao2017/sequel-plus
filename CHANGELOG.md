@@ -6,6 +6,11 @@ Upgrading from 2.0.7.
 
 - Version **2.0.8**.
 
+### MySQL and PostgreSQL: mark a connection as production
+- The connection editor has a **Production** checkbox under the colour, on the Standard, Socket and SSH tabs, for MySQL and PostgreSQL favorites. It is saved with the favorite.
+- A production favorite shows a red **PRODUCTION** badge in the favorites list. While it is open, its tab is red, its name starts with "PRODUCTION · ", and a red PRODUCTION band with the connection's name runs under the title bar, so a production database is hard to mistake for a test one. Saved sessions keep the flag.
+- Sequel Plus for Android reads the same flag when it imports your favorites, so production connections arrive marked.
+
 ## Sequel Plus 2.0.7
 
 Upgrading from 2.0.6.
