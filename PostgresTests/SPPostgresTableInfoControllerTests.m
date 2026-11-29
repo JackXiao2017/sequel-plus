@@ -220,7 +220,7 @@ static NSString * const SPInfoTestEditorFontKey = @"CustomQueryEditorFont";
 	XCTAssertEqualObjects([info.tableSizeField stringValue], [SPPostgresCatalog stringForSize:[[self serverValue:@"SELECT pg_table_size('structure_test.fresh')::text"] longLongValue]]);
 	XCTAssertEqualObjects([info.indexSizeField stringValue], [SPPostgresCatalog stringForSize:[[self serverValue:@"SELECT pg_indexes_size('structure_test.fresh')::text"] longLongValue]]);
 	XCTAssertEqualObjects([info.totalSizeField stringValue], [SPPostgresCatalog stringForSize:[[self serverValue:@"SELECT pg_total_relation_size('structure_test.fresh')::text"] longLongValue]]);
-	XCTAssertTrue([[info.indexSizeField stringValue] hasSuffix:@"kB"], @"%@", [info.indexSizeField stringValue]);
+	XCTAssertTrue([[info.indexSizeField stringValue] hasSuffix:@"KB"], @"%@", [info.indexSizeField stringValue]);
 	XCTAssertEqualObjects(info.noticeText, @"");
 
 	// The estimate after ANALYZE, shown when the pane is next shown

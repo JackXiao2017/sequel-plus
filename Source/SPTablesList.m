@@ -90,8 +90,8 @@ static NSString *SPNewTableCollation    = @"SPNewTableCollation";
 @synthesize reduceStorageResultPresenter;
 
 /**
- * A table's size as the list shows it, in Table Information's units (B, KiB, MiB, GiB, TiB) and formats, moving up a
- * unit at 1024 of the smaller one: "1,023 B", "1.0 KiB", "1,023.9 MiB", "1.0 GiB".
+ * A table's size as the list shows it, in units (B, KB, MB, GB, TB, of 1024) and formats, moving up a
+ * unit at 1024 of the smaller one: "1,023 B", "1.0 KB", "1,023.9 MB", "1.0 GB".
  */
 + (NSString *)listStringForTableSize:(long long)bytes
 {
@@ -104,7 +104,7 @@ static NSString *SPNewTableCollation    = @"SPNewTableCollation";
 	}
 
 	double size = (double)bytes / 1024.0;
-	for (NSString *unit in @[@"KiB", @"MiB", @"GiB"]) {
+	for (NSString *unit in @[@"KB", @"MB", @"GB"]) {
 		// One decimal: a value that would be written 1,024.0 is in the next unit
 		if (size < 1023.95) {
 			[formatter setFormat:[NSString stringWithFormat:@"#,##0.0 %@", unit]];
@@ -113,7 +113,7 @@ static NSString *SPNewTableCollation    = @"SPNewTableCollation";
 		size /= 1024.0;
 	}
 
-	[formatter setFormat:@"#,##0.0 TiB"];
+	[formatter setFormat:@"#,##0.0 TB"];
 	return [formatter stringFromNumber:@(size)];
 }
 

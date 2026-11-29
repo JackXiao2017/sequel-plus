@@ -125,10 +125,10 @@
 
 + (NSString *)stringForSize:(long long)bytes
 {
-	if (bytes < 1024) return [NSString stringWithFormat:@"%lld bytes", bytes];
+	if (bytes < 1024) return [NSString stringWithFormat:@"%lld B", bytes];
 
 	double kilobytes = (double)bytes / 1024.0;
-	if (llround(kilobytes) < 1024) return [NSString stringWithFormat:@"%lld kB", (long long)llround(kilobytes)];
+	if (llround(kilobytes) < 1024) return [NSString stringWithFormat:@"%lld KB", (long long)llround(kilobytes)];
 
 	double megabytes = kilobytes / 1024.0;
 	if (llround(megabytes) < 1024) return [NSString stringWithFormat:@"%lld MB", (long long)llround(megabytes)];

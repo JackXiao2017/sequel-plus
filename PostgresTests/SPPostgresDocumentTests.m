@@ -2470,7 +2470,7 @@ static NSString * const SPDocumentTestToolbarQuery = @"SwitchToRunQueryToolbarIt
 	[self.document sidebar:sidebar truncateTables:@[@"sp9_a"]];
 	[self waitForTabAndQuestions];
 	NSString *serverTotal = [SPPostgresCatalog stringForSize:[[self value:@"SELECT pg_total_relation_size('public.sp9_a')::text" on:admin] longLongValue]];
-	XCTAssertEqualObjects(serverTotal, @"16 kB");
+	XCTAssertEqualObjects(serverTotal, @"16 KB");
 	XCTAssertEqualObjects(self.document.infoController.totalSizeField.stringValue, serverTotal);
 	XCTAssertTrue([sidebar.infoPane.lines containsObject:[@"total size: " stringByAppendingString:serverTotal]], @"%@", sidebar.infoPane.lines);
 
@@ -2485,7 +2485,7 @@ static NSString * const SPDocumentTestToolbarQuery = @"SwitchToRunQueryToolbarIt
 	[self waitForTabAndQuestions];
 	[self.document showPane:SPPostgresPaneInfo];
 	[self waitForTab];
-	XCTAssertEqualObjects(self.document.infoController.totalSizeField.stringValue, @"16 kB");
+	XCTAssertEqualObjects(self.document.infoController.totalSizeField.stringValue, @"16 KB");
 }
 
 /// The question's Restart identity checkbox (off unless ticked).

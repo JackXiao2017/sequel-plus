@@ -200,7 +200,7 @@
 - (BOOL)isTableNameValid:(nullable NSString *)tableName forType:(SPTableType)tableType ignoringSelectedTable:(BOOL)ignoreSelectedTable;
 - (BOOL)selectionShouldChangeInTableView:(nullable NSTableView *)aTableView;
 
-// A table's size as the table list shows it (each unit up to 1024 of it: 1,023.9 MiB, then 1.0 GiB)
+// A table's size as the table list shows it (each unit up to 1024 of it: 1,023.9 MB, then 1.0 GB)
 + (NSString *)listStringForTableSize:(long long)bytes;
 
 /// For tests: when set, Reduce Storage's question is handed here instead of shown (completion(YES) confirms)...

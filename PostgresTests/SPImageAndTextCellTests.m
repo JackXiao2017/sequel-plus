@@ -99,16 +99,16 @@
 	long long MiB = 1024LL * 1024LL;
 	XCTAssertEqualObjects([list listStringForTableSize:0], @"0 B");
 	XCTAssertEqualObjects([list listStringForTableSize:1023], @"1,023 B");
-	XCTAssertEqualObjects([list listStringForTableSize:1024], @"1.0 KiB");
-	XCTAssertEqualObjects([list listStringForTableSize:16 * 1024], @"16.0 KiB");
-	XCTAssertEqualObjects([list listStringForTableSize:1023 * 1024], @"1,023.0 KiB");
-	XCTAssertEqualObjects([list listStringForTableSize:1024 * 1024], @"1.0 MiB");
-	XCTAssertEqualObjects([list listStringForTableSize:1000 * MiB], @"1,000.0 MiB");
-	XCTAssertEqualObjects([list listStringForTableSize:1023 * MiB], @"1,023.0 MiB");
-	XCTAssertEqualObjects([list listStringForTableSize:1024 * MiB - 1024], @"1.0 GiB", @"never 1,024.0 MiB");
-	XCTAssertEqualObjects([list listStringForTableSize:1536 * MiB], @"1.5 GiB");
-	XCTAssertEqualObjects([list listStringForTableSize:1000LL * 1024LL * MiB], @"1,000.0 GiB");
-	XCTAssertEqualObjects([list listStringForTableSize:1024LL * 1024LL * MiB], @"1.0 TiB");
+	XCTAssertEqualObjects([list listStringForTableSize:1024], @"1.0 KB");
+	XCTAssertEqualObjects([list listStringForTableSize:16 * 1024], @"16.0 KB");
+	XCTAssertEqualObjects([list listStringForTableSize:1023 * 1024], @"1,023.0 KB");
+	XCTAssertEqualObjects([list listStringForTableSize:1024 * 1024], @"1.0 MB");
+	XCTAssertEqualObjects([list listStringForTableSize:1000 * MiB], @"1,000.0 MB");
+	XCTAssertEqualObjects([list listStringForTableSize:1023 * MiB], @"1,023.0 MB");
+	XCTAssertEqualObjects([list listStringForTableSize:1024 * MiB - 1024], @"1.0 GB", @"never 1,024.0 MB");
+	XCTAssertEqualObjects([list listStringForTableSize:1536 * MiB], @"1.5 GB");
+	XCTAssertEqualObjects([list listStringForTableSize:1000LL * 1024LL * MiB], @"1,000.0 GB");
+	XCTAssertEqualObjects([list listStringForTableSize:1024LL * 1024LL * MiB], @"1.0 TB");
 }
 
 @end
