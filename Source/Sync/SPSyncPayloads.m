@@ -151,4 +151,42 @@ static NSString *SPSyncString(id value)
 	return [[parts componentsJoinedByString:@"|"] lowercaseString];
 }
 
++ (void)collectExpandedPathsInTree:(NSArray *)tree prefix:(NSString *)prefix into:(NSMutableArray *)paths
+{
+	for (NSDictionary *node in tree) {
+		if (![node isKindOfClass:[NSDictionary class]] || node[@"connection"]) continue;
+		NSString *path = prefix ? [NSString stringWithFormat:@"%@/%@", prefix, SPSyncString(node[@"name"])] : SPSyncString(node[@"name"]);
+		if ([node[@"expanded"] respondsToSelector:@selector(boolValue)] && [node[@"expanded"] boolValue]) [paths addObject:path];
+		if ([node[@"children"] isKindOfClass:[NSArray class]]) [self collectExpandedPathsInTree:node[@"children"] prefix:path into:paths];
+	}
+}
+
++ (NSArray<NSString *> *)expandedFolderPathsInTree:(NSArray *)tree
+{
+	NSMutableArray *paths = [NSMutableArray array];
+	[self collectExpandedPathsInTree:tree prefix:nil into:paths];
+	return paths;
+}
+
++ (NSArray *)layoutTree:(NSArray *)tree prefix:(NSString *)prefix expanded:(NSSet *)expanded
+{
+	NSMutableArray *out = [NSMutableArray arrayWithCapacity:tree.count];
+	for (id node in tree) {
+		if (![node isKindOfClass:[NSDictionary class]] || node[@"connection"]) { [out addObject:node]; continue; }
+		NSString *path = prefix ? [NSString stringWithFormat:@"%@/%@", prefix, SPSyncString(node[@"name"])] : SPSyncString(node[@"name"]);
+		NSMutableDictionary *folder = [node mutableCopy];
+		if (!folder[@"expanded"]) folder[@"expanded"] = @([expanded containsObject:path]);
+		if ([folder[@"children"] isKindOfClass:[NSArray class]]) folder[@"children"] = [self layoutTree:folder[@"children"] prefix:path expanded:expanded];
+		[out addObject:folder];
+	}
+	return out;
+}
+
++ (NSArray *)layoutTree:(NSArray *)tree withExpandedFolderPaths:(NSArray *)expandedPaths
+{
+	NSMutableSet *expanded = [NSMutableSet set];
+	if ([expandedPaths isKindOfClass:[NSArray class]]) for (id p in expandedPaths) if ([p isKindOfClass:[NSString class]]) [expanded addObject:p];
+	return [self layoutTree:tree prefix:nil expanded:expanded];
+}
+
 @end

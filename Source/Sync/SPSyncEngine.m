@@ -101,6 +101,17 @@ static NSDictionary *SPSyncSecretsOf(NSDictionary *payload)
 	return s;
 }
 
+/// The secrets as the merge compares them: while passwords don't sync, the payloads' "keyFile": null (always carried,
+/// for Android) isn't one, as this Mac has none then.
+static NSDictionary *SPSyncMergeSecretsOf(NSDictionary *payload, BOOL syncPasswords)
+{
+	NSDictionary *s = SPSyncSecretsOf(payload);
+	if (syncPasswords || s[@"keyFile"] != [NSNull null]) return s;
+	NSMutableDictionary *m = [s mutableCopy];
+	[m removeObjectForKey:@"keyFile"];
+	return m;
+}
+
 static NSString *SPSyncNewItemID(void) { return [[[NSUUID UUID] UUIDString] lowercaseString]; }
 
 static NSError *SPSyncEngineError(NSInteger code, NSString *message)
@@ -426,6 +437,12 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	if (schema && (![schema isKindOfClass:[NSNumber class]] || [schema integerValue] > 1)) return r; // a newer format: don't touch it
 	if ([r.kind isEqualToString:SPSyncKindConnection] && !SPSyncDict(payload[@"fields"])) return r;
 	if ([r.kind isEqualToString:SPSyncKindLayout] && ![payload[@"tree"] isKindOfClass:[NSArray class]]) return r;
+	if ([r.kind isEqualToString:SPSyncKindLayout]) {
+		// Android's folders have no "expanded": theirs comes from the layout's list of expanded folder paths
+		NSMutableDictionary *layout = [payload mutableCopy];
+		layout[@"tree"] = [SPSyncPayloads layoutTree:payload[@"tree"] withExpandedFolderPaths:payload[@"expanded"]];
+		payload = layout;
+	}
 	if ([r.kind isEqualToString:SPSyncKindQueryScript] && (![payload[@"connection"] isKindOfClass:[NSString class]]
 	    || (payload[@"text"] && ![payload[@"text"] isKindOfClass:[NSString class]]))) return r;
 	r.payload = payload;
@@ -598,6 +615,10 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	} else {
 		for (NSString *k in SPSyncSecretKeys()) [t removeObjectForKey:k];
 	}
+	// Always carried (Android requires both): production mirrors fields.production; no synced key file = null
+	id production = fields[@"production"];
+	p[@"production"] = @([production respondsToSelector:@selector(boolValue)] && [production boolValue]);
+	if (!p[@"keyFile"]) p[@"keyFile"] = [NSNull null];
 	p[@"schema"] = @1;
 	p[@"fields"] = fields;
 	p[@"fieldTimes"] = t;
@@ -744,7 +765,7 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 			NSDictionary *secrets = [self localSecretsForFavorite:favorite key:key ref:ref syncPasswords:plan.syncPasswords];
 			// "Changed here" is judged against the common ancestor (not localRef): after a round applied and pushed an edit,
 			// local == localRef but still differs from what the other device deleted.
-			BOOL locallyChanged = !base || ![fields isEqual:[self fields:SPSyncDict(base[@"fields"]) keyed:keyed seed:seed]] || ![secrets isEqual:SPSyncSecretsOf(base)]
+			BOOL locallyChanged = !base || ![fields isEqual:[self fields:SPSyncDict(base[@"fields"]) keyed:keyed seed:seed]] || ![secrets isEqual:SPSyncMergeSecretsOf(base, plan.syncPasswords)]
 				|| [_keptIDs containsObject:itemID]; // "Keep Them": put back in the account
 			if (firstSync && mode == SPSyncFirstSyncChoiceUseAccount && !base && !remoteLive) {
 				[idByKey removeObjectForKey:key]; // the person chose the account's set: Mac-only favorites go
@@ -755,13 +776,13 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 			} else if (remoteLive) {
 				NSDictionary *refTimes = SPSyncDict(ref[@"fieldTimes"]);
 				NSMutableDictionary *localTimes = [[self localTimesFor:fields ref:(ref ? ([self fields:SPSyncDict(ref[@"fields"]) keyed:keyed seed:seed] ?: @{}) : nil) refTimes:refTimes now:now zero:NO] mutableCopy];
-				[localTimes addEntriesFromDictionary:[self localTimesFor:secrets ref:(ref ? SPSyncSecretsOf(ref) : nil) refTimes:refTimes now:now zero:NO]];
+				[localTimes addEntriesFromDictionary:[self localTimesFor:secrets ref:(ref ? SPSyncMergeSecretsOf(ref, plan.syncPasswords) : nil) refTimes:refTimes now:now zero:NO]];
 				NSDictionary *remoteTimes = SPSyncDict(r.payload[@"fieldTimes"]);
 				NSDictionary *fieldTimes = nil, *secretTimes = nil;
 				NSDictionary *mergedFields = [SPSyncMerge mergeFieldsWithBase:[self fields:SPSyncDict(base[@"fields"]) keyed:keyed seed:seed] local:fields localTimes:localTimes
 				                                                       remote:[self fields:SPSyncDict(r.payload[@"fields"]) keyed:keyed seed:seed] remoteTimes:remoteTimes mergedTimes:&fieldTimes];
-				NSDictionary *mergedSecrets = [SPSyncMerge mergeFieldsWithBase:(base ? SPSyncSecretsOf(base) : nil) local:secrets localTimes:localTimes
-				                                                        remote:SPSyncSecretsOf(r.payload) remoteTimes:remoteTimes mergedTimes:&secretTimes];
+				NSDictionary *mergedSecrets = [SPSyncMerge mergeFieldsWithBase:(base ? SPSyncMergeSecretsOf(base, plan.syncPasswords) : nil) local:secrets localTimes:localTimes
+				                                                        remote:SPSyncMergeSecretsOf(r.payload, plan.syncPasswords) remoteTimes:remoteTimes mergedTimes:&secretTimes];
 				mergedFields = [self fields:mergedFields without:dropNames];
 				NSMutableDictionary *times = [remoteTimes ?: @{} mutableCopy]; // keeps removal times
 				[times addEntriesFromDictionary:fieldTimes];
@@ -778,7 +799,7 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 				NSDictionary *refTimes = SPSyncDict(ref[@"fieldTimes"]);
 				NSMutableDictionary *times = [refTimes ?: @{} mutableCopy];
 				[times addEntriesFromDictionary:[self localTimesFor:fields ref:(ref ? ([self fields:SPSyncDict(ref[@"fields"]) keyed:keyed seed:seed] ?: @{}) : nil) refTimes:refTimes now:now zero:NO]];
-				[times addEntriesFromDictionary:[self localTimesFor:secrets ref:(ref ? SPSyncSecretsOf(ref) : nil) refTimes:refTimes now:now zero:NO]];
+				[times addEntriesFromDictionary:[self localTimesFor:secrets ref:(ref ? SPSyncMergeSecretsOf(ref, plan.syncPasswords) : nil) refTimes:refTimes now:now zero:NO]];
 				merged = [self connectionPayloadFromTemplate:ref fields:fields secrets:secrets times:times syncPasswords:plan.syncPasswords];
 			}
 			if (plan.syncPasswords && ![SPSyncSecretsOf(merged) isEqual:secrets]) plan.secretsToApply[key] = SPSyncSecretsOf(merged);
@@ -881,6 +902,7 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 			NSMutableDictionary *payload = r.status == SPSyncRemoteLive ? [r.payload mutableCopy] : [NSMutableDictionary dictionary];
 			payload[@"schema"] = @1;
 			payload[@"tree"] = tree;
+			payload[@"expanded"] = [SPSyncPayloads expandedFolderPathsInTree:tree];
 			plan.merged[SPSyncLayoutItemID] = payload;
 			if (r.status != SPSyncRemoteLive || ![payload isEqual:r.payload]) [self plan:plan push:SPSyncLayoutItemID kind:SPSyncKindLayout payload:payload remote:r];
 		}

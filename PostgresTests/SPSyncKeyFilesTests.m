@@ -479,7 +479,7 @@ static mode_t ModeOf(NSString *path) { struct stat st; return stat(path.fileSyst
 	a.state.syncPasswords = NO;
 	[self sync:a];
 	XCTAssertEqual([self liveItemIDsOfKind:@"keyfile"].count, 0u);
-	XCTAssertNil([self serverPayload:connID][@"keyFile"]);
+	XCTAssertEqualObjects([self serverPayload:connID][@"keyFile"], [NSNull null], @"no key file: null");
 	[self sync:b];
 	XCTAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:bPath]);
 	XCTAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:keyPath]);

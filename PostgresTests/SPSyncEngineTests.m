@@ -960,7 +960,9 @@ static BOOL IsItemPut(NSURLRequest *request, NSString *itemID)
 		NSDictionary *p = [self serverPayload:itemID];
 		XCTAssertNotNil(p);
 		for (NSString *k in @[@"dbPassword", @"sshPassword", @"keyFile"]) {
-			XCTAssertNil(p[k], @"%@ still in %@", k, p);
+			// keyFile stays, as null: every connection payload carries it (Android requires it)
+			if ([k isEqual:@"keyFile"]) XCTAssertEqualObjects(p[k], [NSNull null], @"%@", p);
+			else XCTAssertNil(p[k], @"%@ still in %@", k, p);
 			XCTAssertNil(p[@"fieldTimes"][k], @"%@ time still in %@", k, p);
 		}
 	}
@@ -1028,6 +1030,92 @@ static BOOL IsItemPut(NSURLRequest *request, NSString *itemID)
 	XCTAssertNotNil([self favoritesByName:b][@"fav19"]); // declined: kept
 	XCTAssertEqual([self favoriteCount:b], 8u);
 	XCTAssertNotNil([self serverPayload:xID], @"kept: put back in the account");
+}
+
+#pragma mark Interop with Sequel Plus for Android
+
+/// Every connection payload carries production (from fields.production) and keyFile (null without a synced key file),
+/// also while passwords don't sync: Android reads both.
+- (void)testConnectionPayloadsCarryProductionAndKeyFile
+{
+	NSMutableDictionary *prod = [Fav(1, @"Prod", @"prod.example.com") mutableCopy];
+	prod[@"production"] = @YES;
+	SPEngineTestMac *mac = [self macWithSection:Section(@[prod, Fav(2, @"Dev", @"dev.example.com")])];
+	[self sync:mac];
+
+	NSDictionary *p = [self serverPayload:[self itemIDOf:@"Prod" on:mac]];
+	NSDictionary *d = [self serverPayload:[self itemIDOf:@"Dev" on:mac]];
+	XCTAssertEqualObjects(p[@"production"], @YES);
+	XCTAssertEqualObjects(d[@"production"], @NO);
+	XCTAssertEqualObjects(p[@"keyFile"], [NSNull null]);
+	XCTAssertEqualObjects(d[@"keyFile"], [NSNull null]);
+	XCTAssertNil(p[@"dbPassword"], @"passwords stay out while they don't sync");
+}
+
+static NSDictionary *FolderExpanded(NSString *name, BOOL expanded, NSArray *children)
+{
+	return @{@"Name": name, @"IsExpanded": @(expanded), @"Children": children};
+}
+
+- (NSDictionary *)expansionSection
+{
+	return Section(@[
+		FolderExpanded(@"Work", YES, @[FolderExpanded(@"Sub", YES, @[Fav(1, @"A", @"a.example.com")])]),
+		FolderExpanded(@"Old", NO, @[Fav(2, @"B", @"b.example.com")]),
+	]);
+}
+
+static NSDictionary *FolderNamed(NSArray *children, NSString *name)
+{
+	for (NSDictionary *n in children) if ([n[@"Name"] isEqual:name]) return n;
+	return nil;
+}
+
+/// The layout lists its expanded folders' paths (names joined by "/") in its top-level "expanded", the one place
+/// Android keeps (its tree has no per-folder flag).
+- (void)testLayoutListsExpandedFolderPaths
+{
+	SPEngineTestMac *mac = [self macWithSection:[self expansionSection]];
+	[self sync:mac];
+	NSDictionary *layout = [self serverPayload:@"00000000-0000-4000-8000-000000000002"];
+	XCTAssertEqualObjects(layout[@"expanded"], (@[@"Work", @"Work/Sub"]));
+}
+
+/// A layout written by Android (folders without "expanded", the top-level list kept) keeps the folders' expansion.
+- (void)testAndroidLayoutKeepsFolderExpansion
+{
+	SPEngineTestMac *a = [self macWithSection:[self expansionSection]];
+	[self sync:a];
+	NSString *layoutID = @"00000000-0000-4000-8000-000000000002";
+	NSDictionary *layout = [self serverPayload:layoutID];
+	__block NSArray *(^strip)(NSArray *) = nil;
+	NSArray *(^stripRef)(NSArray *) = strip = ^NSArray *(NSArray *tree) {
+		NSMutableArray *out = [NSMutableArray array];
+		for (NSDictionary *n in tree) {
+			if (n[@"connection"]) [out addObject:@{@"connection": n[@"connection"]}];
+			else [out addObject:@{@"name": n[@"name"], @"children": strip(n[@"children"])}];
+		}
+		return out;
+	};
+	NSDictionary *android = @{@"schema": @1, @"tree": stripRef(layout[@"tree"]), @"expanded": layout[@"expanded"]};
+	NSData *json = [NSJSONSerialization dataWithJSONObject:android options:0 error:NULL];
+	NSString *sealed = [SPSyncCrypto encryptPayload:json vaultKey:_vaultKey itemID:layoutID kind:@"layout"];
+	long long version = [_server.itemsByID[layoutID][@"version"] longLongValue];
+	[self onBackground:^{
+		NSError *e = nil;
+		XCTAssertNotNil([a.api putItemWithID:layoutID kind:@"layout" ciphertext:sealed ifMatch:version error:&e], @"%@", e);
+	}];
+	strip = nil;
+
+	SPEngineTestMac *b = [self macWithSection:Section(@[])];
+	[self sync:b];
+	[self sync:a];
+	for (SPEngineTestMac *mac in @[a, b]) {
+		NSDictionary *work = FolderNamed(mac.store.section[@"Children"], @"Work");
+		XCTAssertEqualObjects(work[@"IsExpanded"], @YES);
+		XCTAssertEqualObjects(FolderNamed(work[@"Children"], @"Sub")[@"IsExpanded"], @YES);
+		XCTAssertEqualObjects(FolderNamed(mac.store.section[@"Children"], @"Old")[@"IsExpanded"], @NO);
+	}
 }
 
 @end
