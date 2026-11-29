@@ -32,6 +32,10 @@
 #import "SPTablesPreferencePane.h"
 #import "SPEditorPreferencePane.h"
 #import "SPGeneralPreferencePane.h"
+#import "SPSyncPreferencePane.h"
+
+/// Wide enough for the 7 toolbar icons with their labels (measured: 750 pt fits them)
+static const CGFloat SPPreferencesWindowWidth = 780;
 
 @interface SPPreferenceController () <NSWindowDelegate>
 
@@ -50,6 +54,7 @@
 @synthesize editorPreferencePane;
 @synthesize autoUpdatePreferencePane;
 @synthesize networkPreferencePane;
+@synthesize syncPreferencePane;
 @synthesize fontChangeTarget;
 
 - (id)init
@@ -65,7 +70,10 @@
  * Sets up various interface controls once the window is loaded.
  */
 - (void)windowDidLoad
-{		
+{
+	// Settings ▸ Sync is built in code (no nib); the others come from Preferences.xib
+	syncPreferencePane = [[SPSyncPreferencePane alloc] init];
+
 	[self _setupToolbar];
 
 	preferencePanes = [[NSArray alloc] initWithObjects:
@@ -75,6 +83,7 @@
 					   editorPreferencePane,
 					   autoUpdatePreferencePane,
 					   networkPreferencePane,
+					   syncPreferencePane,
 					   nil];
 }
 
@@ -199,6 +208,15 @@
 	[networkItem setTarget:self];
 	[networkItem setAction:@selector(displayPreferencePane:)];
 
+	// Sync preferences
+	syncItem = [[NSToolbarItem alloc] initWithItemIdentifier:[syncPreferencePane preferencePaneIdentifier]];
+
+	[syncItem setLabel:[syncPreferencePane preferencePaneName]];
+	[syncItem setImage:[syncPreferencePane preferencePaneIcon]];
+	[syncItem setToolTip:[syncPreferencePane preferencePaneToolTip]];
+	[syncItem setTarget:self];
+	[syncItem setAction:@selector(displayPreferencePane:)];
+
 	[toolbar setDelegate:self];
 	[toolbar setSelectedItemIdentifier:[generalPreferencePane preferencePaneIdentifier]];
 	[toolbar setAllowsUserCustomization:NO];
@@ -217,13 +235,21 @@
 	// Remove all subviews
 	for (NSView *subview in [[[self window] contentView] subviews]) [subview removeFromSuperview];
   
+	// The window is wide enough for every toolbar icon (a narrower one hides some behind the toolbar's » menu); a
+	// narrower pane is centred in it
+	NSSize viewSize = [view frame].size;
+	NSView *container = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, MAX(viewSize.width, SPPreferencesWindowWidth), viewSize.height)] autorelease];
+
+	[container addSubview:view];
+	[view setFrameOrigin:NSMakePoint(floor((NSWidth([container frame]) - viewSize.width) / 2), 0)];
+
 	// Resize window
-	[[self window] resizeForContentView:view titleBarVisible:YES];
-  
+	[[self window] resizeForContentView:container titleBarVisible:YES];
+
 	// Add view
-	[[[self window] contentView] addSubview:view];
-	
-	[view setFrameOrigin:NSMakePoint(0, 0)];
+	[[[self window] contentView] addSubview:container];
+
+	[container setFrameOrigin:NSMakePoint(0, 0)];
 }
 
 #pragma mark - SPPreferenceControllerDelegate
@@ -280,6 +306,9 @@
 	else if ([itemIdentifier isEqualToString:SPPreferenceToolbarShortcuts]) {
 		return shortcutItem;
 	}
+	else if ([itemIdentifier isEqualToString:SPPreferenceToolbarSync]) {
+		return syncItem;
+	}
 
 	return [[[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier] autorelease];
 }
@@ -293,7 +322,8 @@
 			 SPPreferenceToolbarEditor,
 			 SPPreferenceToolbarShortcuts,
 			 SPPreferenceToolbarAutoUpdate,
-			 SPPreferenceToolbarNetwork
+			 SPPreferenceToolbarNetwork,
+			 SPPreferenceToolbarSync
 			 ];
 }
 
@@ -306,7 +336,8 @@
 			 SPPreferenceToolbarEditor,
 			 SPPreferenceToolbarShortcuts,
 			 SPPreferenceToolbarAutoUpdate,
-			 SPPreferenceToolbarNetwork
+			 SPPreferenceToolbarNetwork,
+			 SPPreferenceToolbarSync
 			 ];
 }
 
@@ -319,7 +350,8 @@
 			 SPPreferenceToolbarEditor,
 			 SPPreferenceToolbarShortcuts,
 			 SPPreferenceToolbarAutoUpdate,
-			 SPPreferenceToolbarNetwork
+			 SPPreferenceToolbarNetwork,
+			 SPPreferenceToolbarSync
 			 ];
 }
 
@@ -334,6 +366,8 @@
 	SPClear(editorItem);
 	SPClear(autoUpdateItem);
 	SPClear(networkItem);
+	SPClear(syncItem);
+	SPClear(syncPreferencePane);
 	
 	[super dealloc];
 }

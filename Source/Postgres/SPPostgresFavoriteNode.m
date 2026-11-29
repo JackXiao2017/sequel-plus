@@ -64,6 +64,15 @@ static NSString * const SPPostgresFavoriteRepresentationIDKey = @"id";
 	return dictionary;
 }
 
+- (void)takeContentsOfNode:(SPPostgresFavoriteNode *)other
+{
+	if (!other || other == self) return;
+	[self setFavorite:[other favorite]];
+	NSDictionary *others = [other->otherEntries copy];
+	[otherEntries release];
+	otherEntries = others;
+}
+
 - (NSString *)nodeName { return [favorite name]; }
 - (NSMutableDictionary *)nodeFavorite { return nil; }
 

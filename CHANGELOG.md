@@ -10,6 +10,20 @@ Upgrading from 2.0.7.
 - The connection editor has a **Production** checkbox under the colour, on the Standard, Socket and SSH tabs, for MySQL and PostgreSQL favorites. It is saved with the favorite.
 - A production favorite shows a red **PRODUCTION** badge in the favorites list. While it is open, its tab is red, its name starts with "PRODUCTION · ", and a red PRODUCTION band with the connection's name runs under the title bar, so a production database is hard to mistake for a test one. Saved sessions keep the flag.
 - Sequel Plus for Android reads the same flag when it imports your favorites, so production connections arrive marked.
+- With a production connection open, the MySQL table list's **Filter** box stays in place under the PRODUCTION band (it was pushed out of view, and the table list shrank).
+
+### Sync favorites between your Macs and Sequel Plus for Android
+- **Settings ▸ Sync** signs this Mac in to Sequel Plus Sync. Sync is by invitation: enter your email, the invitation code you were emailed and a password to create the account, then sign in with the same email and password on your other Macs and in Sequel Plus for Android. Everything is encrypted with your account password before it leaves the Mac, so only you can read it.
+- After signing in you choose what syncs. **Favorites only** syncs your MySQL and PostgreSQL favorites, their groups and their order; passwords and SSH key files stay in this Mac's Keychain. **Favorites and passwords** also syncs the passwords and the SSH key files your favorites use, which then leave the Keychain; the pane warns that anyone who knows your account password can read them. The choice is the account's, so all your devices follow it.
+- **Sync query scripts** is off until you turn it on; it also syncs the Query editor's text of each favorite.
+- Sync runs when the app starts, a few seconds after you change a favorite, every five minutes, and when you press **Sync Now**. The pane shows when the last sync was, lists your devices (any of them can be signed out from here), and lists passwords macOS wouldn't hand over without asking, with **Read from Keychain** to allow them.
+- Sync asks before it could lose anything. The first time a Mac with favorites joins an account that has some, it asks whether to **Merge** them, use this Mac's or use the account's. If a sync would delete more than 10 of your favorites, or more than a quarter of them, it lists them and asks first; **Keep Them** keeps them and puts them back on your other devices. The same goes the other way: if this Mac lost or removed that many favorites (an empty or missing favorites file included), it asks before removing them from all your devices; **Restore Them** brings them back from your account. A backup of your favorites, and of a query script about to be replaced, is made before sync changes them.
+- **Sign Out** keeps your favorites on this Mac and writes synced passwords back to the Keychain. SSH key files that came from your other devices stay in Sequel Plus's Data/Sync/Keys folder, because your favorites still use them. If macOS won't let Sequel Plus write a password back, Sign Out stops and says so, and the passwords stay in the sync store until you allow it.
+- The pane's service address is https://sync.hklobster.com. To use your own Sequel Plus Sync server, change it before you sign in.
+- If you forget your sync password, **Forgot password?** emails a code to set a new one. The synced data can't be recovered without the old password: the account starts empty, this Mac's favorites are synced to it again, and your other devices must sign in with the new password.
+
+### Settings
+- The Settings window is wider, so all its icons show in the toolbar (Sync and others no longer hide behind the » menu). Each pane sits centred in it.
 
 ## Sequel Plus 2.0.7
 

@@ -73,6 +73,26 @@
 - (void)saveFavoritesSynchronously;
 - (void)reloadFavoritesWithSave:(BOOL)save;
 
+// Sync (SPSyncService). Every save path posts SPFavoritesDidSaveNotification; sync's own write below doesn't.
+
+/// The favorites section ({Name, IsExpanded, Children}, as saved) as an immutable deep copy, read on the main thread
+/// (the tree is edited there) under the lock the save paths snapshot with; nil when no favorites are loaded.
+- (NSDictionary *)favoritesSectionCopy;
+/// When the section still equals readSection (compared on the main thread under the same lock), replaces it with
+/// section, updating the tree in place (the root and section nodes stay, a favorite keeps its node when its identity
+/// does, so open connection screens keep their selection), writes Favorites.plist and posts
+/// SPConnectionFavoritesChangedNotification. NO = the favorites changed meanwhile; nothing written.
+- (BOOL)replaceFavoritesSection:(NSDictionary *)section ifUnchangedSince:(NSDictionary *)readSection;
+/// Writes the in-memory favorites synchronously when they differ from what was last written (no notification).
+- (void)flushFavoritesToDisk;
+/// Favorites.plist (nil when the data folder can't be found).
+- (NSURL *)favoritesFileURL;
+/// Tests only: called by every write before it takes the write lock (on the writing thread), so a test can hold a
+/// background save. nil: none.
++ (void)setWriteHook:(void (^)(void))hook;
+/// Favorites.plist's contents, read under the write lock (a save moves the file aside while it writes); nil if none.
+- (NSData *)favoritesFileData;
+
 - (SPTreeNode *)addGroupNodeWithName:(NSString *)name asChildOfNode:(SPTreeNode *)parent;
 - (SPTreeNode *)addFavoriteNodeWithData:(NSMutableDictionary *)data asChildOfNode:(SPTreeNode *)parent;
 

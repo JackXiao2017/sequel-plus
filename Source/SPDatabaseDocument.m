@@ -4396,11 +4396,17 @@ static BOOL isOSAtLeast10_14;
 	[queryScriptAutosaver invalidate];
 	if (queryScriptAutosaver) SPClear(queryScriptAutosaver);
 	queryScriptAutosaver = [[SPQueryScriptAutosaver alloc] initWithTextView:editor store:[SPQueryScriptStore sharedStore] key:key];
-	[queryScriptAutosaver loadIntoEmptyEditorUsing:^(NSString *script) {
-		[customQueryInstance doPerformLoadQueryService:script];
-		[editor setSelectedRange:NSMakeRange(0, 0)];
-		[editor scrollRangeToVisible:NSMakeRange(0, 0)];
-	}];
+	// Not retained by the blocks (MRR __block): the autosaver is invalidated, dropping replaceText, before this goes
+	__block SPCustomQuery *query = customQueryInstance;
+	__block SPTextView *queryEditor = editor;
+	void (^show)(NSString *) = ^(NSString *script) {
+		[query doPerformLoadQueryService:script];
+		[queryEditor setSelectedRange:NSMakeRange(0, 0)];
+		[queryEditor scrollRangeToVisible:NSMakeRange(0, 0)];
+	};
+	[queryScriptAutosaver loadIntoEmptyEditorUsing:show];
+	// A script sync wrote while the editor is unedited replaces its text the same way
+	[queryScriptAutosaver setReplaceText:show];
 }
 
 /// This connection's key for its saved Custom Query text: its favorite's, else (Quick Connect) its server details.

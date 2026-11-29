@@ -512,18 +512,17 @@
 		[band setWantsLayer:YES];
 		[[band layer] setBackgroundColor:[[SPFavoriteTextFieldCell productionColor] CGColor]];
 
+		// Frames and autoresizing only, no layout constraints: a constraint here puts the window under Auto Layout,
+		// which re-sizes the panes of every split view in it (the MySQL table list's filter box was pushed out of view)
 		productionBandLabel = [[NSTextField labelWithString:@""] retain];
 		[productionBandLabel setFont:[NSFont boldSystemFontOfSize:[NSFont smallSystemFontSize]]];
 		[productionBandLabel setTextColor:[NSColor whiteColor]];
 		[productionBandLabel setLineBreakMode:NSLineBreakByTruncatingTail];
-		[productionBandLabel setTranslatesAutoresizingMaskIntoConstraints:NO];
+		CGFloat labelHeight = ceil([[productionBandLabel cell] cellSize].height);
+		[productionBandLabel setFrame:NSMakeRect(12, floor((22 - labelHeight) / 2), NSWidth([band frame]) - 24, labelHeight)];
+		[productionBandLabel setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin | NSViewMaxYMargin];
+		[band setAutoresizingMask:NSViewWidthSizable];
 		[band addSubview:productionBandLabel];
-		[NSLayoutConstraint activateConstraints:@[
-			[[productionBandLabel leadingAnchor] constraintEqualToAnchor:[band leadingAnchor] constant:12],
-			[[productionBandLabel trailingAnchor] constraintLessThanOrEqualToAnchor:[band trailingAnchor] constant:-12],
-			[[productionBandLabel centerYAnchor] constraintEqualToAnchor:[band centerYAnchor]],
-			[[band heightAnchor] constraintEqualToConstant:22],
-		]];
 
 		productionBand = [[NSTitlebarAccessoryViewController alloc] init];
 		[productionBand setLayoutAttribute:NSLayoutAttributeBottom];

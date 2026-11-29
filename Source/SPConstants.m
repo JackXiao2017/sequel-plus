@@ -294,6 +294,7 @@ NSString *SPPreferenceToolbarAutoUpdate          = @"SPPreferenceToolbarAutoUpda
 NSString *SPPreferenceToolbarNetwork             = @"SPPreferenceToolbarNetwork";
 NSString *SPPreferenceToolbarEditor              = @"SPPreferenceToolbarEditor";
 NSString *SPPreferenceToolbarShortcuts           = @"SPPreferenceToolbarShortcuts";
+NSString *SPPreferenceToolbarSync                = @"SPPreferenceToolbarSync";
 
 // Connection favorite keys
 NSString *SPFavoritesRootKey                             = @"Favorites Root";
@@ -325,6 +326,9 @@ NSString *SPFavoriteSSLCACertFileLocationEnabledKey      = @"sslCACertFileLocati
 NSString *SPFavoriteSSLCACertFileLocationKey             = @"sslCACertFileLocation";
 NSString *SPFavoriteUseCompressionKey                    = @"useCompression";
 NSString *SPConnectionFavoritesChangedNotification       = @"SPConnectionFavoritesChanged";
+NSString *SPQueryScriptDidChangeExternallyNotification   = @"SPQueryScriptDidChangeExternally";
+NSString *SPFavoritesDidSaveNotification                 = @"SPFavoritesDidSave";
+NSString *SPSyncStatusDidChangeNotification              = @"SPSyncStatusDidChange";
 
 NSString *SPFFormatKey = @"format";
 NSString *SPFVersionKey = @"version";

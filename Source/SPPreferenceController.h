@@ -36,6 +36,7 @@
 @class SPEditorPreferencePane;
 @class SPAutoUpdatePreferencePane;
 @class SPNetworkPreferencePane;
+@class SPSyncPreferencePane;
 
 /**
  * @class SPPreferenceController SPPreferenceController.h
@@ -53,6 +54,7 @@
 	IBOutlet SPEditorPreferencePane <SPPreferencePaneProtocol>        *editorPreferencePane;
 	IBOutlet SPAutoUpdatePreferencePane <SPPreferencePaneProtocol>    *autoUpdatePreferencePane;
 	IBOutlet SPNetworkPreferencePane <SPPreferencePaneProtocol>       *networkPreferencePane;
+	SPSyncPreferencePane <SPPreferencePaneProtocol>                   *syncPreferencePane; // built in code (its view too)
 
 	NSToolbar *toolbar;
 	NSArray *preferencePanes;
@@ -65,6 +67,7 @@
 	NSToolbarItem *networkItem;
 	NSToolbarItem *editorItem;
 	NSToolbarItem *shortcutItem;
+	NSToolbarItem *syncItem;
 	
 	SPPreferenceFontChangeTarget fontChangeTarget;
 }
@@ -75,6 +78,7 @@
 @property (readonly) SPEditorPreferencePane        *editorPreferencePane;
 @property (readonly) SPAutoUpdatePreferencePane    *autoUpdatePreferencePane;
 @property (readonly) SPNetworkPreferencePane       *networkPreferencePane;
+@property (readonly) SPSyncPreferencePane          *syncPreferencePane;
 
 /**
  * @property fontChangeTarget Indicates which font was changed. See SPPreferenceFontChangeTarget for values.

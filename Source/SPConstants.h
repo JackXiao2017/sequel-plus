@@ -492,7 +492,12 @@ extern NSString *SPUpdateAutomaticChecks;
 extern NSString *SPUpdateCheckInterval;
 extern NSString *SPUpdateLastCheckTime;
 extern NSString *SPUpdateSkippedVersion;
+#if __has_feature(objc_arc)
+// The same symbol seen from an ARC file (the -fobjc-arc Source/Sync files share this prefix header)
+extern NSString * __unsafe_unretained *SPViewModeToMainToolbarMap[];
+#else
 extern NSString **SPViewModeToMainToolbarMap[];
+#endif
 
 // Preferences toolbar
 extern NSString *SPPreferenceToolbarGeneral;
@@ -503,6 +508,7 @@ extern NSString *SPPreferenceToolbarAutoUpdate;
 extern NSString *SPPreferenceToolbarNetwork;
 extern NSString *SPPreferenceToolbarEditor;
 extern NSString *SPPreferenceToolbarShortcuts;
+extern NSString *SPPreferenceToolbarSync __attribute__((visibility("default")));
 
 // Connection favorite keys
 extern NSString *SPFavoritesRootKey;
@@ -535,6 +541,13 @@ extern NSString *SPFavoriteSSLCACertFileLocationEnabledKey;
 extern NSString *SPFavoriteSSLCACertFileLocationKey;
 extern NSString *SPFavoriteUseCompressionKey;
 extern NSString *SPConnectionFavoritesChangedNotification;
+/// Posted on the main thread after sync wrote a query script (userInfo "key": the SPQueryScriptStore key).
+extern NSString *SPQueryScriptDidChangeExternallyNotification __attribute__((visibility("default")));
+/// Posted on the main thread by every save of SPFavoritesController (-saveFavorites, -saveFavoritesSynchronously and
+/// everything that calls them, e.g. the favorites list's inline rename); not by sync's own write of the favorites.
+extern NSString *SPFavoritesDidSaveNotification __attribute__((visibility("default")));
+/// Posted on the main thread when a property of SPSyncService changes (status, last sync, error, settings...).
+extern NSString *SPSyncStatusDidChangeNotification __attribute__((visibility("default")));
 
 extern NSString *SPFFormatKey;
 extern NSString *SPFVersionKey;

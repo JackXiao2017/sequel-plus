@@ -178,6 +178,20 @@ static unsigned short getRandomPort();
 {
 	if (password) SPClear(password);
 
+	// "Favorites and passwords" sync mode: the password is in the app's sync store, which SequelProTunnelAssistant (a
+	// separate process reading the Keychain itself) can't see, so it is handed over like a typed password: the
+	// assistant asks this tunnel for it over the tunnel connection (getPasswordWithVerificationHash:). Without a synced
+	// password the Keychain name is used as before (e.g. an item this build couldn't read silently).
+	if ([SPKeychain router] && [SPKeychain routesName:theName]) {
+		SPKeychain *keychain = [[SPKeychain alloc] init];
+		NSString *synced = [keychain getPasswordForName:theName account:theAccount];
+		[keychain release];
+		if (synced) {
+			passwordInKeychain = NO;
+			return [self setPassword:synced];
+		}
+	}
+
 	passwordInKeychain = YES;
 	keychainName = [[NSString alloc] initWithString:theName];
 	keychainAccount = [[NSString alloc] initWithString:theAccount];
@@ -693,6 +707,18 @@ static unsigned short getRandomPort();
 	if (![theHash isEqualToString:tunnelConnectionVerifyHash]) return nil;
 	
 	if (passwordPromptCancelled) return nil;
+
+	// "Favorites and passwords" sync mode: a key passphrase synced from the Keychain's "SSH" item (which the assistant
+	// looked for in the Keychain before asking) is answered without a prompt
+	if ([SPKeychain router]) {
+		NSString *keyName = [theQuery stringByMatching:@"^\\s*Enter passphrase for key \\'(.*)\\':\\s*$" capture:1L];
+		if (keyName) {
+			SPKeychain *keychain = [[SPKeychain alloc] init];
+			NSString *synced = [keychain getPasswordForName:@"SSH" account:keyName];
+			[keychain release];
+			if (synced) return [[synced retain] autorelease];
+		}
+	}
 
 	// Lock the answer available lock
 	[[answerAvailableLock onMainThread] lock];

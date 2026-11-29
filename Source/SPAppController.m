@@ -55,6 +55,8 @@
 #import <PSMTabBar/PSMTabBarControl.h>
 #import <Sparkle/Sparkle.h>
 #import "SPUpdateChecker.h"
+#import "SPSyncService.h"
+#import "SPSyncSheets.h"
 
 @interface SPAppController ()
 
@@ -154,6 +156,18 @@
 }
 
 /**
+ * Before files given at launch are opened (application:openFiles: runs before applicationDidFinishLaunching:)
+ */
+- (void)applicationWillFinishLaunching:(NSNotification *)notification
+{
+	// Favorites sync: a signed-in account in "Favorites and passwords" mode routes the app's password lookups to the sync
+	// store, so that's in place before a connection file opened at launch reads its password (not when hosting XCTest)
+	if (![[[NSProcessInfo processInfo] environment] objectForKey:@"XCTestConfigurationFilePath"]) {
+		[[SPSyncService sharedService] restore];
+	}
+}
+
+/**
  * Initialisation stuff after launch is complete
  */
 - (void)applicationDidFinishLaunching:(NSNotification *)notification
@@ -185,6 +199,14 @@
 	// Newer releases on GitHub, checked now and then (not when hosting XCTest)
 	if (![[[NSProcessInfo processInfo] environment] objectForKey:@"XCTestConfigurationFilePath"]) {
 		[[SPUpdateChecker sharedChecker] startAutomaticChecks];
+	}
+
+	// Favorites sync: restores a signed-in account and syncs at launch, every 5 minutes and after favorites are saved
+	// (never while hosting XCTest: tests build their own SPSyncService)
+	if (![[[NSProcessInfo processInfo] environment] objectForKey:@"XCTestConfigurationFilePath"]) {
+		// The engine's questions (first sync, a large deletion) as sheets on Settings ▸ Sync, else app-modal alerts
+		[SPSyncSheets installPresentersOnService:[SPSyncService sharedService]];
+		[[SPSyncService sharedService] start];
 	}
 
 	// If no documents are open, open one (skipped when hosting XCTest: the default connection reads the Keychain, which can block on a prompt)
