@@ -617,7 +617,7 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	}
 	// Always carried (Android requires both): production mirrors fields.production; no synced key file = null
 	id production = fields[@"production"];
-	p[@"production"] = @([production respondsToSelector:@selector(boolValue)] && [production boolValue]);
+	p[@"production"] = ([production respondsToSelector:@selector(boolValue)] && [production boolValue]) ? @YES : @NO; // JSON true/false, not 1/0
 	if (!p[@"keyFile"]) p[@"keyFile"] = [NSNull null];
 	p[@"schema"] = @1;
 	p[@"fields"] = fields;

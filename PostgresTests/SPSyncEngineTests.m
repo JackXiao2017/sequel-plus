@@ -1047,6 +1047,9 @@ static BOOL IsItemPut(NSURLRequest *request, NSString *itemID)
 	NSDictionary *d = [self serverPayload:[self itemIDOf:@"Dev" on:mac]];
 	XCTAssertEqualObjects(p[@"production"], @YES);
 	XCTAssertEqualObjects(d[@"production"], @NO);
+	// JSON true/false, not 1/0 (@YES equals @1, so check the type): Android reads only a boolean literal as a boolean
+	XCTAssertEqual(CFGetTypeID((__bridge CFTypeRef)p[@"production"]), CFBooleanGetTypeID());
+	XCTAssertEqual(CFGetTypeID((__bridge CFTypeRef)d[@"production"]), CFBooleanGetTypeID());
 	XCTAssertEqualObjects(p[@"keyFile"], [NSNull null]);
 	XCTAssertEqualObjects(d[@"keyFile"], [NSNull null]);
 	XCTAssertNil(p[@"dbPassword"], @"passwords stay out while they don't sync");
