@@ -258,7 +258,6 @@ static __weak NSView *SPSyncPromptView;
 	                                                        okTitle:NSLocalizedString(@"Sign In", @"sync sign-in sheet: sign in button")];
 	NSTextField *email = [sheet addFieldWithLabel:NSLocalizedString(@"Email:", @"sync sheet: email label") secure:NO value:service.email];
 	NSTextField *password = [sheet addFieldWithLabel:NSLocalizedString(@"Password:", @"sync sheet: password label") secure:YES value:nil];
-	[sheet addNote:[NSString stringWithFormat:NSLocalizedString(@"Service: %@", @"sync sheet: the service address"), service.serverURL]];
 
 	[sheet addLeftButton:NSLocalizedString(@"Forgot password?", @"sync sign-in sheet: forgot password") target:sheet action:@selector(forgot:)];
 	__weak SPSyncFormSheet *weakSheet = sheet;
@@ -336,7 +335,6 @@ static __weak NSView *SPSyncPromptView;
 	NSTextField *password = [sheet addFieldWithLabel:NSLocalizedString(@"Password:", @"sync sheet: password label") secure:YES value:nil];
 	NSTextField *again = [sheet addFieldWithLabel:NSLocalizedString(@"Repeat password:", @"sync sheet: repeat password label") secure:YES value:nil];
 	[sheet addNote:NSLocalizedString(@"If you forget this password, your synced data can't be recovered.", @"sync sheet: password can't be recovered (spec copy)")];
-	[sheet addNote:[NSString stringWithFormat:NSLocalizedString(@"Service: %@", @"sync sheet: the service address"), service.serverURL]];
 	sheet.action = ^(SPSyncFormSheet *s, void (^done)(NSError *)) {
 		NSString *e = SPSyncTrimmed(email.stringValue), *c = SPSyncTrimmed(code.stringValue);
 		if (!e.length || !c.length || !password.stringValue.length) { done(SPSyncSheetError(NSLocalizedString(@"Enter your email, the invitation code and a password.", @"sync create account sheet: missing fields"))); return; }

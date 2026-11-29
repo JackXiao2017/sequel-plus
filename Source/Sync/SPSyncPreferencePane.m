@@ -3,7 +3,7 @@
 //  Sequel Plus
 //
 //  Layout (fixed size, top-down):
-//    Service:  [address                                    ]
+//    (no service address: it is https://sync.hklobster.com; tests set SPSyncService.serverURL)
 //    <status>                                  [Sign In…] [Create Account…]   (signed in: [Sync Now] [Sign Out])
 //    <message: paused / error / mode message>
 //    ─────────────────────────────────────────────────────
@@ -21,7 +21,7 @@
 #import "SPConstants.h"
 
 static const CGFloat SPSyncPaneWidth = 600;
-static const CGFloat SPSyncPaneHeight = 372;
+static const CGFloat SPSyncPaneHeight = 332;
 
 /// Top-down coordinates.
 @interface SPSyncPaneView : NSView
@@ -32,7 +32,6 @@ static const CGFloat SPSyncPaneHeight = 372;
 @end
 
 @interface SPSyncPreferencePane ()
-@property (nonatomic, strong, readwrite) NSTextField *serverField;
 @property (nonatomic, strong, readwrite) NSTextField *statusLabel;
 @property (nonatomic, strong, readwrite) NSTextField *messageLabel;
 @property (nonatomic, strong, readwrite) NSButton *signInButton;
@@ -123,67 +122,56 @@ static NSTextField *SPSyncSmallWrappingLabel(NSRect frame)
 	SPSyncPaneView *view = [[SPSyncPaneView alloc] initWithFrame:NSMakeRect(0, 0, SPSyncPaneWidth, SPSyncPaneHeight)];
 	const CGFloat left = 20, column = 120, right = SPSyncPaneWidth - 20, buttonH = 32;
 
-	// Service:  [address]
-	NSTextField *serviceLabel = SPSyncLabel(NSLocalizedString(@"Service:", @"sync pane: service address label"), NSMakeRect(left, 23, column - left - 8, 17));
-	serviceLabel.alignment = NSTextAlignmentRight;
-	[view addSubview:serviceLabel];
-	self.serverField = [[NSTextField alloc] initWithFrame:NSMakeRect(column, 20, right - column, 22)];
-	self.serverField.placeholderString = SPSyncDefaultServerURL;
-	self.serverField.target = self;
-	self.serverField.action = @selector(serverChanged:);
-	self.serverField.toolTip = NSLocalizedString(@"The sync service's address (https). Change it before you sign in to use your own server.", @"sync pane: service address tooltip");
-	[view addSubview:self.serverField];
-
 	// Status and the account buttons (signed out / signed in share the same places)
-	self.statusLabel = SPSyncLabel(@"", NSMakeRect(left, 62, 280, 17));
+	self.statusLabel = SPSyncLabel(@"", NSMakeRect(left, 22, 280, 17));
 	[view addSubview:self.statusLabel];
 	CGFloat b2 = 150, b1 = 110;
-	self.createAccountButton = [self pushButton:NSLocalizedString(@"Create Account…", @"sync pane: create account button") action:@selector(createAccount:) frame:NSMakeRect(right - b2, 54, b2, buttonH)];
-	self.signInButton = [self pushButton:NSLocalizedString(@"Sign In…", @"sync pane: sign in button") action:@selector(signIn:) frame:NSMakeRect(right - b2 - b1, 54, b1, buttonH)];
-	self.signOutButton = [self pushButton:NSLocalizedString(@"Sign Out", @"sync pane: sign out button") action:@selector(signOut:) frame:NSMakeRect(right - b1, 54, b1, buttonH)];
-	self.syncNowButton = [self pushButton:NSLocalizedString(@"Sync Now", @"sync pane: sync now button") action:@selector(syncNow:) frame:NSMakeRect(right - b1 - b1, 54, b1, buttonH)];
+	self.createAccountButton = [self pushButton:NSLocalizedString(@"Create Account…", @"sync pane: create account button") action:@selector(createAccount:) frame:NSMakeRect(right - b2, 14, b2, buttonH)];
+	self.signInButton = [self pushButton:NSLocalizedString(@"Sign In…", @"sync pane: sign in button") action:@selector(signIn:) frame:NSMakeRect(right - b2 - b1, 14, b1, buttonH)];
+	self.signOutButton = [self pushButton:NSLocalizedString(@"Sign Out", @"sync pane: sign out button") action:@selector(signOut:) frame:NSMakeRect(right - b1, 14, b1, buttonH)];
+	self.syncNowButton = [self pushButton:NSLocalizedString(@"Sync Now", @"sync pane: sync now button") action:@selector(syncNow:) frame:NSMakeRect(right - b1 - b1, 14, b1, buttonH)];
 	for (NSButton *b in @[self.createAccountButton, self.signInButton, self.signOutButton, self.syncNowButton]) [view addSubview:b];
 
 	// Paused / error / mode message
-	self.messageLabel = SPSyncSmallWrappingLabel(NSMakeRect(left, 90, right - left, 30));
+	self.messageLabel = SPSyncSmallWrappingLabel(NSMakeRect(left, 50, right - left, 30));
 	[view addSubview:self.messageLabel];
 
-	_separator = [[NSBox alloc] initWithFrame:NSMakeRect(left, 126, right - left, 1)];
+	_separator = [[NSBox alloc] initWithFrame:NSMakeRect(left, 86, right - left, 1)];
 	_separator.boxType = NSBoxSeparator;
 	[view addSubview:_separator];
 
 	// What syncs
-	_whatSyncsLabel = SPSyncLabel(NSLocalizedString(@"What syncs:", @"sync pane: what syncs label"), NSMakeRect(left, 140, column - left - 8, 17));
+	_whatSyncsLabel = SPSyncLabel(NSLocalizedString(@"What syncs:", @"sync pane: what syncs label"), NSMakeRect(left, 100, column - left - 8, 17));
 	_whatSyncsLabel.alignment = NSTextAlignmentRight;
 	[view addSubview:_whatSyncsLabel];
 	self.favoritesOnlyRadio = [NSButton radioButtonWithTitle:NSLocalizedString(@"Favorites only", @"sync: favorites only radio") target:self action:@selector(changeWhatSyncs:)];
-	self.favoritesOnlyRadio.frame = NSMakeRect(column, 139, right - column, 18);
+	self.favoritesOnlyRadio.frame = NSMakeRect(column, 99, right - column, 18);
 	self.favoritesAndPasswordsRadio = [NSButton radioButtonWithTitle:NSLocalizedString(@"Favorites and passwords", @"sync: favorites and passwords radio") target:self action:@selector(changeWhatSyncs:)];
-	self.favoritesAndPasswordsRadio.frame = NSMakeRect(column, 161, right - column, 18);
-	self.modeDescriptionLabel = SPSyncSmallWrappingLabel(NSMakeRect(column + 18, 183, right - column - 18, 44));
+	self.favoritesAndPasswordsRadio.frame = NSMakeRect(column, 121, right - column, 18);
+	self.modeDescriptionLabel = SPSyncSmallWrappingLabel(NSMakeRect(column + 18, 143, right - column - 18, 44));
 	self.syncQueryScriptsCheckbox = [NSButton checkboxWithTitle:NSLocalizedString(@"Sync query scripts", @"sync: sync query scripts checkbox") target:self action:@selector(changeWhatSyncs:)];
-	self.syncQueryScriptsCheckbox.frame = NSMakeRect(column, 231, right - column, 18);
+	self.syncQueryScriptsCheckbox.frame = NSMakeRect(column, 191, right - column, 18);
 	self.syncQueryScriptsCheckbox.toolTip = NSLocalizedString(@"The Query editor's text of each favorite syncs to your other devices.", @"sync pane: sync query scripts tooltip");
 	for (NSView *v in @[self.favoritesOnlyRadio, self.favoritesAndPasswordsRadio, self.modeDescriptionLabel, self.syncQueryScriptsCheckbox]) [view addSubview:v];
 
 	// Passwords that couldn't be read silently
 	CGFloat readW = 160;
-	self.unreadableLabel = SPSyncSmallWrappingLabel(NSMakeRect(left, 262, right - left - readW - 12, 44));
+	self.unreadableLabel = SPSyncSmallWrappingLabel(NSMakeRect(left, 222, right - left - readW - 12, 44));
 	self.unreadableLabel.textColor = [NSColor labelColor];
-	self.readFromKeychainButton = [self pushButton:NSLocalizedString(@"Read from Keychain", @"sync pane: read unreadable passwords from the keychain button") action:@selector(readFromKeychain:) frame:NSMakeRect(right - readW, 262, readW, buttonH)];
+	self.readFromKeychainButton = [self pushButton:NSLocalizedString(@"Read from Keychain", @"sync pane: read unreadable passwords from the keychain button") action:@selector(readFromKeychain:) frame:NSMakeRect(right - readW, 222, readW, buttonH)];
 	self.readFromKeychainButton.toolTip = NSLocalizedString(@"Reads these passwords from the Keychain (macOS may ask you to allow it) and syncs them.", @"sync pane: read from keychain tooltip");
 	[view addSubview:self.unreadableLabel];
 	[view addSubview:self.readFromKeychainButton];
 
 	// Devices
-	_devicesLabel = SPSyncLabel(NSLocalizedString(@"Devices:", @"sync pane: devices label"), NSMakeRect(left, 322, column - left - 8, 17));
+	_devicesLabel = SPSyncLabel(NSLocalizedString(@"Devices:", @"sync pane: devices label"), NSMakeRect(left, 282, column - left - 8, 17));
 	_devicesLabel.alignment = NSTextAlignmentRight;
 	[view addSubview:_devicesLabel];
 	CGFloat deviceW = 150;
-	self.devicesPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(column, 316, right - column - deviceW - 12, 26) pullsDown:NO];
+	self.devicesPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(column, 276, right - column - deviceW - 12, 26) pullsDown:NO];
 	self.devicesPopUp.target = self;
 	self.devicesPopUp.action = @selector(deviceSelected:);
-	self.signOutDeviceButton = [self pushButton:NSLocalizedString(@"Sign Out Device", @"sync pane: sign out device button") action:@selector(signOutDevice:) frame:NSMakeRect(right - deviceW, 313, deviceW, buttonH)];
+	self.signOutDeviceButton = [self pushButton:NSLocalizedString(@"Sign Out Device", @"sync pane: sign out device button") action:@selector(signOutDevice:) frame:NSMakeRect(right - deviceW, 273, deviceW, buttonH)];
 	self.signOutDeviceButton.toolTip = NSLocalizedString(@"Signs the selected device out of sync. It keeps its favorites and has to sign in again to sync.", @"sync pane: sign out device tooltip");
 	[view addSubview:self.devicesPopUp];
 	[view addSubview:self.signOutDeviceButton];
@@ -261,9 +249,6 @@ static NSTextField *SPSyncSmallWrappingLabel(NSRect frame)
 	BOOL syncing = status == SPSyncStatusSyncing;
 
 	// Service address: editable only while signed out (signed in, it is the account's)
-	self.serverField.editable = !signedIn;
-	self.serverField.enabled = !signedIn;
-	if (!self.serverField.currentEditor) self.serverField.stringValue = service.serverURL ?: SPSyncDefaultServerURL;
 
 	// Status line
 	if (!signedIn) {
@@ -436,16 +421,8 @@ static NSTextField *SPSyncSmallWrappingLabel(NSRect frame)
 
 #pragma mark - Actions
 
-- (IBAction)serverChanged:(id)sender
-{
-	if (self.service.signedIn) return;
-	NSString *address = [self.serverField.stringValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-	self.service.serverURL = address.length ? address : SPSyncDefaultServerURL;
-}
-
 - (IBAction)signIn:(id)sender
 {
-	[self serverChanged:nil];
 	NSWindow *window = self.view.window;
 	if (!window) return;
 	[SPSyncSheets beginSignInSheetForWindow:window service:self.service completion:^(BOOL signedIn) {
@@ -456,7 +433,6 @@ static NSTextField *SPSyncSmallWrappingLabel(NSRect frame)
 
 - (IBAction)createAccount:(id)sender
 {
-	[self serverChanged:nil];
 	NSWindow *window = self.view.window;
 	if (!window) return;
 	[SPSyncSheets beginCreateAccountSheetForWindow:window service:self.service completion:^(BOOL signedIn) {

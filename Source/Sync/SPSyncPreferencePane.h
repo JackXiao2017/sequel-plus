@@ -40,11 +40,9 @@ __attribute__((visibility("default")))
 - (IBAction)changeWhatSyncs:(nullable id)sender;
 - (IBAction)readFromKeychain:(nullable id)sender;
 - (IBAction)signOutDevice:(nullable id)sender;
-- (IBAction)serverChanged:(nullable id)sender;
 
 #pragma mark Controls (tests read their state)
 
-@property (nonatomic, strong, readonly) NSTextField *serverField;
 @property (nonatomic, strong, readonly) NSTextField *statusLabel;
 @property (nonatomic, strong, readonly) NSTextField *messageLabel;
 @property (nonatomic, strong, readonly) NSButton *signInButton;

@@ -968,9 +968,41 @@ static NSDictionary *Section(NSArray *children)
 
 #pragma mark - Settings ▸ Sync (pane state)
 
+/// Whether any text in the view (labels, fields, placeholders, tooltips) shows a service address or a "Service:" label.
+- (BOOL)viewShowsServiceAddress:(NSView *)view
+{
+	if ([view isKindOfClass:[NSTextField class]]) {
+		NSTextField *field = (NSTextField *)view;
+		for (NSString *text in @[field.stringValue ?: @"", field.placeholderString ?: @"", field.toolTip ?: @""]) {
+			if ([text containsString:@"://"] || [text hasPrefix:@"Service"] || [text containsString:@"service's address"]) return YES;
+		}
+	}
+	for (NSView *subview in view.subviews) if ([self viewShowsServiceAddress:subview]) return YES;
+	return NO;
+}
+
 - (BOOL)button:(NSButton *)button shows:(BOOL)shown
 {
 	return shown ? (!button.hidden && button.enabled) : button.hidden;
+}
+
+- (void)testSignInAndCreateAccountSheetsShowNoServiceAddress
+{
+	SPServiceMac *a = [self macWithSection:Section(@[])];
+	NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(-5000, -5000, 600, 400) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+	window.releasedWhenClosed = NO;
+	[window orderBack:nil];
+	for (NSString *which in @[@"sign in", @"create account"]) {
+		if ([which isEqualToString:@"sign in"]) [SPSyncSheets beginSignInSheetForWindow:window service:a.service completion:nil];
+		else [SPSyncSheets beginCreateAccountSheetForWindow:window service:a.service completion:nil];
+		XCTAssertTrue([self waitUntil:^BOOL{ return window.attachedSheet != nil; } timeout:5], @"%@", which);
+		NSWindow *sheet = window.attachedSheet;
+		XCTAssertNotNil(sheet.contentView);
+		XCTAssertFalse([self viewShowsServiceAddress:sheet.contentView], @"%@ sheet shows no service address", which);
+		[window endSheet:sheet];
+		XCTAssertTrue([self waitUntil:^BOOL{ return window.attachedSheet == nil; } timeout:5]);
+	}
+	[window orderOut:nil];
 }
 
 - (void)testPaneShowsSignedOutThenSignedIn
@@ -990,10 +1022,9 @@ static NSDictionary *Section(NSArray *children)
 	XCTAssertNotNil([pane preferencePaneIcon]);
 	[pane preferencePaneWillBeShown];
 
-	// Signed out: the address can be edited; Sign In… and Create Account…; nothing else
+	// Signed out: Sign In… and Create Account…; nothing else. The service address is for tests only: never shown
 	XCTAssertEqualObjects(pane.statusLabel.stringValue, @"Signed out.");
-	XCTAssertTrue(pane.serverField.editable);
-	XCTAssertEqualObjects(pane.serverField.stringValue, SPSyncDefaultServerURL);
+	XCTAssertFalse([self viewShowsServiceAddress:view], @"no service address in the pane");
 	XCTAssertTrue([self button:pane.signInButton shows:YES]);
 	XCTAssertTrue([self button:pane.createAccountButton shows:YES]);
 	XCTAssertTrue([self button:pane.syncNowButton shows:NO]);
@@ -1006,8 +1037,7 @@ static NSDictionary *Section(NSArray *children)
 	[self createAccount:a];
 	XCTAssertTrue([self waitUntil:^BOOL{ return [pane.statusLabel.stringValue hasPrefix:@"a@b.c"]; } timeout:10], @"%@", pane.statusLabel.stringValue);
 	XCTAssertTrue([pane.statusLabel.stringValue containsString:@"Last synced"], @"%@", pane.statusLabel.stringValue);
-	XCTAssertFalse(pane.serverField.editable);
-	XCTAssertEqualObjects(pane.serverField.stringValue, SPServer);
+	XCTAssertFalse([self viewShowsServiceAddress:view], @"no service address in the pane");
 	XCTAssertTrue([self button:pane.signInButton shows:NO]);
 	XCTAssertTrue([self button:pane.createAccountButton shows:NO]);
 	XCTAssertTrue([self button:pane.syncNowButton shows:YES]);
@@ -1063,7 +1093,6 @@ static NSDictionary *Section(NSArray *children)
 	XCTAssertNil([self await:^(void (^done)(NSError *)) { [a.service signOutWithCompletion:done]; }]);
 	XCTAssertTrue([self waitUntil:^BOOL{ return [pane.statusLabel.stringValue isEqualToString:@"Signed out."]; } timeout:10], @"%@", pane.statusLabel.stringValue);
 	XCTAssertTrue([self button:pane.signInButton shows:YES]);
-	XCTAssertTrue(pane.serverField.editable);
 	XCTAssertTrue(pane.syncNowButton.hidden && pane.favoritesOnlyRadio.hidden && pane.devicesPopUp.hidden);
 }
 
@@ -1357,6 +1386,42 @@ static NSDictionary *Section(NSArray *children)
 	XCTAssertFalse([[NSFileManager defaultManager] fileExistsAtPath:[syncDir URLByAppendingPathComponent:@"secrets-journal.sps"].path]);
 	[[NSFileManager defaultManager] removeItemAtURL:[syncDir URLByAppendingPathComponent:@"secrets-journal.sps"] error:NULL];
 	XCTAssertEqualObjects([SPSyncState stateInDirectory:syncDir vaultKey:vaultKey error:NULL].secrets[@"SSH\n/keys/q"], @"pass-q");
+}
+
+/// The service address is hardcoded (https://sync.hklobster.com): signing in doesn't change it, and a relaunch talks to
+/// it even when the saved state names another address (the Sync pane used to let you type one). Only a local test
+/// server (127.0.0.1 / localhost) is kept, so tests never reach the real service.
+- (void)testServiceAddressIsHardcoded
+{
+	SPServiceMac *a = [self macWithSection:Section(@[Fav(1, @"One", @"h1")])];
+	[self createAccount:a];
+	XCTAssertEqualObjects(a.service.serverURL, SPSyncDefaultServerURL, @"signing in (here at the test server) leaves the app's address alone");
+	[a.service stop];
+
+	NSURL *syncDir = [a.dir URLByAppendingPathComponent:@"Sync"];
+	NSData *vaultKey = [a.credentials loadForService:SPSyncCredentialsService error:NULL][@"vaultKey"];
+	SPSyncState *state = [SPSyncState stateInDirectory:syncDir vaultKey:vaultKey error:NULL];
+	XCTAssertEqualObjects(state.serverURL, SPServer);
+	state.serverURL = @"https://old.example.com";
+	XCTAssertTrue([state save:NULL]);
+
+	// (the fake server answers whatever host is asked: nothing leaves this Mac)
+	NSMutableArray<NSString *> *hosts = [NSMutableArray array];
+	SPSyncTransport inner = [_server transport];
+	SPSyncTransport recording = ^(NSURLRequest *request, void (^completion)(NSHTTPURLResponse *, NSData *, NSError *)) {
+		@synchronized (hosts) { [hosts addObject:request.URL.host ?: @""]; }
+		inner(request, completion);
+	};
+	SPSyncService *relaunched = [[SPSyncService alloc] initWithDirectory:syncDir credentialStore:a.credentials transport:recording favorites:a.store];
+	relaunched.periodicInterval = 3600;
+	[_services addObject:relaunched];
+	[relaunched start];
+	XCTAssertTrue([self waitUntil:^BOOL{ return relaunched.signedIn; } timeout:10]);
+	[self syncNow:relaunched];
+	XCTAssertGreaterThan(hosts.count, 0u);
+	@synchronized (hosts) { XCTAssertEqualObjects([NSSet setWithArray:hosts], [NSSet setWithObject:@"sync.hklobster.com"]); }
+	XCTAssertEqualObjects(relaunched.serverURL, SPSyncDefaultServerURL);
+	[relaunched stop];
 }
 
 - (void)testPendingChoiceSurvivesRelaunchAndMovesNoPassword

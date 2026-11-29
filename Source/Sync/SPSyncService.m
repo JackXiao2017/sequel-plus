@@ -23,6 +23,15 @@
 #import <CommonCrypto/CommonDigest.h>
 
 NSString * const SPSyncDefaultServerURL = @"https://sync.hklobster.com";
+
+/// A sync server on this Mac (http or https, host exactly 127.0.0.1 or localhost): only tests run one.
+static BOOL SPSyncIsLocalTestServer(NSString *address)
+{
+	if (![address isKindOfClass:[NSString class]]) return NO;
+	NSURLComponents *c = [NSURLComponents componentsWithString:address];
+	NSString *host = c.host.lowercaseString;
+	return ([c.scheme isEqualToString:@"http"] || [c.scheme isEqualToString:@"https"]) && ([host isEqualToString:@"127.0.0.1"] || [host isEqualToString:@"localhost"]);
+}
 NSString * const SPSyncCredentialsService = @"Sequel Plus Sync";
 
 static const NSInteger SPSyncServiceErrorCode = 1300;
@@ -151,7 +160,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 {
 	NSURL *url = server.length ? [NSURL URLWithString:[server stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]] : nil;
 	SPSyncAPI *api = url ? [[SPSyncAPI alloc] initWithBaseURL:url transport:_transport] : nil;
-	if (!api && error) *error = SPSyncServiceError(NSLocalizedString(@"The sync service address must start with https://.", @"sync: bad server address"));
+	if (!api && error) *error = SPSyncServiceError(NSLocalizedString(@"The sync service couldn't be reached.", @"sync: bad server address"));
 	return api;
 }
 
@@ -633,7 +642,10 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 		NSLog(@"Sync state couldn't be opened: %@", error.localizedDescription);
 		return;
 	}
-	SPSyncAPI *api = [self newAPIForServer:state.serverURL ?: SPSyncDefaultServerURL error:NULL];
+	// The service address is hardcoded; an address saved by an older build is ignored, except a local test server's
+	// (so a test's relaunch never reaches the real service)
+	NSString *server = SPSyncIsLocalTestServer(state.serverURL) ? state.serverURL : SPSyncDefaultServerURL;
+	SPSyncAPI *api = [self newAPIForServer:server error:NULL];
 	if (!api) return;
 	api.refreshToken = SPSyncStringOrNil(credentials[@"refreshToken"]);
 	[self queue_useAPI:api state:state vaultKey:vaultKey email:SPSyncStringOrNil(credentials[@"email"]) ?: state.email restoring:YES];
@@ -891,7 +903,6 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	s[@"passes"] = @(_passesRun);
 	if (state) {
 		if (state.email) s[@"email"] = state.email;
-		if (state.serverURL) s[@"serverURL"] = state.serverURL;
 		NSDictionary *pending = state.pendingChoice;
 		s[@"awaitingChoice"] = @(pending != nil);
 		s[@"syncPasswords"] = @(pending ? [pending[@"syncPasswords"] boolValue] : state.syncPasswords);
@@ -927,7 +938,6 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	if (!signedIn) self.awaitingChoice = NO;
 	else self.awaitingChoice = [s[@"awaitingChoice"] boolValue]; // state.pendingChoice (persisted: a relaunch still waits)
 	self.email = s[@"email"];
-	if (s[@"serverURL"]) _serverURL = [s[@"serverURL"] copy];
 	self.syncPasswords = [s[@"syncPasswords"] boolValue];
 	self.syncQueryScripts = [s[@"syncQueryScripts"] boolValue];
 	self.paused = [s[@"paused"] boolValue];

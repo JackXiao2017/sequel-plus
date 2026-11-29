@@ -47,7 +47,8 @@ __attribute__((visibility("default")))
 @property (nonatomic, readonly, nullable) NSDate *lastSyncDate;
 @property (nonatomic, readonly, nullable) NSString *lastErrorMessage;
 @property (nonatomic, readonly, nullable) NSString *email;
-/// The account's service address while signed in; otherwise the address sign-in and password reset use.
+/// The service address sign-in, account creation and password reset use: always SPSyncDefaultServerURL
+/// (https://sync.hklobster.com) in the app, never shown or changed in its UI. Tests set it to their own server.
 @property (nonatomic, copy) NSString *serverURL;
 @property (nonatomic, readonly) BOOL syncPasswords;
 @property (nonatomic, readonly) BOOL syncQueryScripts;
