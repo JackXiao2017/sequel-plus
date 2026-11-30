@@ -29,6 +29,9 @@ Upgrading from 2.0.7.
 ### Table list
 - MySQL and PostgreSQL table sizes in the table list are written in B, KB, MB, GB and TB (MySQL showed KiB, MiB, GiB; PostgreSQL showed bytes and kB). PostgreSQL's Table Info sizes and the Reduce Storage results use the same units.
 
+### Value popover: Export as File…
+- The value popover (a cell's whole text, with Format JSON / XML / HTML) has **Export as File…** at the bottom left. It exports the text as shown, formatted or not, to a UTF-8 file. The export panel's **Format** menu picks JSON, XML, HTML or Plain Text; it starts on the format you last clicked, else on what the text looks like, and the file is named after the column. It only writes the file, never the database, so it is also there for values you can't edit.
+
 ## Sequel Plus 2.0.7
 
 Upgrading from 2.0.6.

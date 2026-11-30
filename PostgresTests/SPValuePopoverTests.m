@@ -625,4 +625,82 @@ static NSString *const SPNestedJSON = @"{\"a\":{\"b\":1,\"c\":2},\"tags\":[\"x\"
 	[window close];
 }
 
+#pragma mark - Export as File
+
+- (NSURL *)tempDirectory
+{
+	NSURL *dir = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[NSUUID UUID].UUIDString isDirectory:YES];
+	[[NSFileManager defaultManager] createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+	[self addTeardownBlock:^{ [[NSFileManager defaultManager] removeItemAtURL:dir error:NULL]; }];
+	return dir;
+}
+
+- (void)testExportAsFileWritesTheTextAsShownInTheClickedFormat
+{
+	SPValuePopover *popover = [self popoverWithValue:SPJSONValue editable:YES];
+	XCTAssertEqualObjects(popover.exportButton.title, @"Export as File…");
+	XCTAssertTrue(popover.exportButton.enabled);
+	[popover formatJSON];
+	NSURL *dir = [self tempDirectory];
+	__block NSString *suggested = nil, *extension = nil;
+	popover.fileChooser = ^NSURL *(NSString *name, NSString *ext) { suggested = name; extension = ext; return [dir URLByAppendingPathComponent:name]; };
+	[popover exportToFile];
+	XCTAssertEqualObjects(extension, @"json");
+	XCTAssertEqualObjects(suggested, @"notes.json");
+	NSString *written = [NSString stringWithContentsOfURL:[dir URLByAppendingPathComponent:@"notes.json"] encoding:NSUTF8StringEncoding error:NULL];
+	XCTAssertEqualObjects(written, SPPrettyJSONValue, @"the text as shown, formatted");
+	XCTAssertEqual(self.saved.count, 0u, @"not a database write");
+	XCTAssertEqualObjects(popover.errorField.stringValue, @"");
+}
+
+- (void)testExportAsFileSuggestsTheFormatFromTheText
+{
+	NSDictionary *cases = @{SPJSONValue: @"json", @"  [1,2]": @"json", @"<!DOCTYPE html><html><body>x</body></html>": @"html",
+	                        @"<HTML><p>x</p></HTML>": @"html", @"<?xml version=\"1.0\"?><a><b/></a>": @"xml", @"<a><b/></a>": @"xml",
+	                        @"just words": @"txt", @"": @"txt"};
+	for (NSString *value in cases) {
+		SPValuePopover *popover = [self popoverWithValue:value editable:NO];
+		XCTAssertEqualObjects(popover.suggestedFileExtension, cases[value], @"%@", value);
+	}
+	SPValuePopover *popover = [self popoverWithValue:@"<a><b/></a>" editable:YES];
+	[popover formatHTML];
+	XCTAssertEqualObjects(popover.suggestedFileExtension, @"html", @"the format clicked wins");
+	[popover revert];
+	XCTAssertEqualObjects(popover.suggestedFileExtension, @"xml", @"after Revert: from the text again");
+}
+
+- (void)testExportAsFileWorksReadOnlyAndCancelWritesNothing
+{
+	SPValuePopover *popover = [self popoverWithValue:@"plain text" editable:NO];
+	XCTAssertFalse(popover.exportButton.hidden);
+	XCTAssertTrue(popover.exportButton.enabled);
+	__block NSUInteger asked = 0;
+	popover.fileChooser = ^NSURL *(NSString *name, NSString *ext) { asked++; return nil; };
+	[popover exportToFile];
+	XCTAssertEqual(asked, 1u);
+	XCTAssertEqualObjects(popover.errorField.stringValue, @"");
+
+	NSURL *dir = [self tempDirectory];
+	popover.fileChooser = ^NSURL *(NSString *name, NSString *ext) { return [dir URLByAppendingPathComponent:name]; };
+	[popover exportToFile];
+	XCTAssertEqualObjects([NSString stringWithContentsOfURL:[dir URLByAppendingPathComponent:@"notes.txt"] encoding:NSUTF8StringEncoding error:NULL], @"plain text");
+}
+
+- (void)testExportAsFileShowsAWriteError
+{
+	SPValuePopover *popover = [self popoverWithValue:@"x" editable:YES];
+	popover.fileChooser = ^NSURL *(NSString *name, NSString *ext) { return [NSURL fileURLWithPath:@"/nonexistent-folder-sp/notes.txt"]; };
+	[popover exportToFile];
+	XCTAssertTrue([popover.errorField.stringValue hasPrefix:@"Couldn't save the file"], @"%@", popover.errorField.stringValue);
+}
+
+- (void)testExportSuggestedFileNameIsSafe
+{
+	SPValuePopover *popover = [[SPValuePopover alloc] initWithValue:@"x" columnName:@"a/b:c" defaults:self.defaults saver:nil];
+	__block NSString *suggested = nil;
+	popover.fileChooser = ^NSURL *(NSString *name, NSString *ext) { suggested = name; return nil; };
+	[popover exportToFile];
+	XCTAssertEqualObjects(suggested, @"a-b-c.txt");
+}
+
 @end
