@@ -260,6 +260,10 @@ __attribute__((visibility("default")))
  * to reload its lists and the Content view. Not called after -invalidate.
  */
 @property (copy) void (^runDidChangeDatabase)(BOOL schemaChanged, BOOL dataChanged);
+
+/// The connection's name while it is a production connection, else nil (the tab's -productionBannerName): a result
+/// cell's save then asks first (SPProductionWriteConfirmation).
+@property (copy) NSString *(^productionNameProvider)(void);
 /// The session's transaction status at the end of the last run, read on the runner's thread (valid from the run's
 /// completion, e.g. inside runDidChangeDatabase; libpq's status read on the main thread meanwhile could be another
 /// task's).

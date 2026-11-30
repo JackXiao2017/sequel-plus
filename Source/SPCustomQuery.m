@@ -69,6 +69,7 @@
 #import "SPPostgresDateTimePicker.h"
 #import "SPValuePopover.h"
 #import "SPValueFormatter.h"
+#import "SPProductionWriteConfirmation.h"
 
 #include <libkern/OSAtomic.h>
 
@@ -2043,6 +2044,26 @@ typedef void (^QueryProgressHandler)(QueryProgress *);
 
 	if(numberOfPossibleUpdateRows == 1) {
 
+		// A production connection asks first; Cancel writes nothing and the grid keeps the stored value
+		NSString *productionName = [tableDocumentInstance productionBannerName];
+		if (productionName) {
+			id shownNew = ([anObject isKindOfClass:[NSString class]] && [anObject isEqualToString:[prefs stringForKey:SPNullValue]]) ? [NSNull null] : anObject;
+			id stored = [resultData cellDataAtRow:rowIndex column:(NSUInteger)[[aTableColumn identifier] integerValue]];
+			NSString *line = [SPProductionWriteConfirmation changeLineForColumn:columnName from:stored to:shownNew];
+			if (![SPProductionWriteConfirmation confirmWriteToConnection:productionName table:tableForColumn changes:@[line]]) {
+				if (valuePopoverSaving) {
+					valuePopoverSaveError = [NSLocalizedString(@"Not saved: saving to the production database was cancelled.", @"value popover: the production confirmation was cancelled") retain];
+					return;
+				}
+				// The cell is edited again, from the edit (once the edit or sheet that ended is done ending)
+				id again = [[anObject copy] autorelease];
+				dispatch_async(dispatch_get_main_queue(), ^{
+					[self _editAgainTableColumn:aTableColumn row:rowIndex value:again];
+				});
+				return;
+			}
+		}
+
 		NSString *newObject = nil;
 		if ( [anObject isKindOfClass:[NSCalendarDate class]] ) {
 			newObject = [mySQLConnection escapeAndQuoteString:[anObject description]];
@@ -2131,6 +2152,34 @@ typedef void (^QueryProgressHandler)(QueryProgress *);
 			[NSString stringWithFormat:NSLocalizedString(@"Updating field content failed. Couldn't identify field origin unambiguously (%1$ld matches). It's very likely that while editing this field of table `%2$@` was changed.", @"message of panel when error while updating field to db after enabling it"), (numberOfPossibleUpdateRows<1)?0:numberOfPossibleUpdateRows, [columnDefinition objectForKey:@"org_table"]]
 		);
 	}
+}
+
+/**
+ * After a production save was cancelled: the cell is edited again, starting from the value that wasn't saved, while
+ * nothing runs and no editor is open: in the field editor sheet where the cell is edited in it, else in the cell.
+ * Return saves (asking again), Escape drops the edit.
+ */
+- (void)_editAgainTableColumn:(NSTableColumn *)tableColumn row:(NSUInteger)rowIndex value:(id)value
+{
+	if ([tableDocumentInstance isWorking] || fieldEditor || datePickerOpen || [customQueryView currentEditor]) return;
+	if (rowIndex >= [resultData count]) return;
+	NSInteger gridColumn = [customQueryView columnWithIdentifier:[tableColumn identifier]];
+	if (gridColumn < 0) return;
+	[customQueryView selectRowIndexes:[NSIndexSet indexSetWithIndex:rowIndex] byExtendingSelection:NO];
+
+	if (![value isKindOfClass:[NSString class]] || [customQueryView shouldUseFieldEditorForRow:rowIndex column:[[tableColumn identifier] integerValue] checkWithLock:NULL]) {
+		reeditValue = [value retain];
+		[self tableView:customQueryView shouldEditTableColumn:tableColumn row:(NSInteger)rowIndex];
+		[reeditValue release];
+		reeditValue = nil;
+		return;
+	}
+	if (![customQueryView window]) return;
+	[[customQueryView window] makeFirstResponder:customQueryView];
+	[customQueryView editColumn:gridColumn row:(NSInteger)rowIndex withEvent:nil select:YES];
+	NSText *editor = [customQueryView currentEditor];
+	[editor setString:value];
+	[editor selectAll:nil];
 }
 
 #pragma mark - Value popover
@@ -2686,7 +2735,7 @@ typedef void (^QueryProgressHandler)(QueryProgress *);
 			[fieldEditor setFieldEncoding:(fieldEncoding==nil) ? @"" : fieldEncoding];
 			[fieldEditor setAllowNULL:allowNULL];
 
-			id originalData = [resultData cellDataAtRow:rowIndex column:[[aTableColumn identifier] integerValue]];
+			id originalData = reeditValue ?: [resultData cellDataAtRow:rowIndex column:[[aTableColumn identifier] integerValue]];
 			if ([originalData isNSNull])
 				originalData = [NSString stringWithString:[prefs objectForKey:SPNullValue]];
 

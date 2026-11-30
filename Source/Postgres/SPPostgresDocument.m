@@ -684,6 +684,10 @@ NSString * const SPPostgresPaneExtension = @"extension";
 	[contentController setForeignKeyFollower:^(NSString *refSchema, NSString *refTable, NSString *refColumn, NSString *value) {
 		[document showRowsOfTable:refTable inSchema:refSchema whereColumn:refColumn equals:value];
 	}];
+	// A production connection's writes ask first
+	[contentController setProductionNameProvider:^NSString *{
+		return [document productionBannerName];
+	}];
 
 	NSView *contentView = [contentController view];
 	[contentView setFrame:[pane bounds]];
@@ -957,6 +961,9 @@ NSString * const SPPostgresPaneExtension = @"extension";
 	}];
 	[queryController setExportResultHandler:^{
 		[document exportQueryResult:nil];
+	}];
+	[queryController setProductionNameProvider:^NSString *{
+		return [document productionBannerName];
 	}];
 	// The editor's help, in the tab's PostgreSQL help window
 	[queryController setHelpHandler:^(NSString *searchString, BOOL autoHelp) {

@@ -12,6 +12,7 @@
 #import "SPPostgresRowsGrid.h"
 #import "SPTextAndLinkCell.h"
 #import "SPValuePopover.h"
+#import "SPProductionWriteConfirmation.h"
 #import "SPValueFormatter.h"
 #import "SPForeignKeyPicker.h"
 #import "SPForeignKeyPickerSettings.h"
@@ -154,6 +155,7 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
 @synthesize pageCount;
 @synthesize alertPresenter;
 @synthesize confirmationPresenter;
+@synthesize productionNameProvider;
 @synthesize fieldEditorPresenter;
 @synthesize foreignKeyFollower;
 @synthesize foreignKeyPickerPresenter;
@@ -282,6 +284,8 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
 	// The presenters may capture the tab
 	[alertPresenter release];
 	alertPresenter = nil;
+	[productionNameProvider release];
+	productionNameProvider = nil;
 	[confirmationPresenter release];
 	[pasteboard release];
 	confirmationPresenter = nil;
@@ -1237,6 +1241,28 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
 
 #pragma mark - Rows
 
+/// On a production connection, asks before a write to this table (the changes as lines); YES to write.
+- (BOOL)_confirmProductionWrite:(NSArray<NSString *> *)changes
+{
+	NSString *productionName = productionNameProvider ? productionNameProvider() : nil;
+	if (!productionName) return YES;
+	return [SPProductionWriteConfirmation confirmWriteToConnection:productionName table:[NSString stringWithFormat:@"%@.%@", [self schema], [self table]] changes:changes];
+}
+
+/// A new row's values, as the confirmation lists them (generated and auto-numbered columns get their defaults, so
+/// they aren't listed for a copy).
+- (NSArray<NSString *> *)_productionLinesForNewRow:(NSArray *)row onlyColumns:(NSIndexSet *)onlyColumns skippingDefaulted:(BOOL)skipDefaulted
+{
+	NSMutableArray *lines = [NSMutableArray array];
+	for (NSUInteger index = 0; index < [columns count] && index < [row count]; index++) {
+		SPPostgresColumn *column = [columns objectAtIndex:index];
+		if (onlyColumns && ![onlyColumns containsIndex:index]) continue;
+		if (skipDefaulted && ([column isGenerated] || [column isAutoNumbered])) continue;
+		[lines addObject:[SPProductionWriteConfirmation changeLineForColumn:[column name] from:nil to:[row objectAtIndex:index]]];
+	}
+	return lines;
+}
+
 /// The short writes (add, duplicate, delete, a cell edit) run on the main thread, so never while a load is using the connection.
 - (BOOL)_refuseWriteWhileBusy
 {
@@ -1279,6 +1305,11 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
 		[pendingEditedColumns removeAllIndexes];
 	}
 	else {
+		// A production connection asks first; Cancel adds nothing
+		if (![self _confirmProductionWrite:@[NSLocalizedString(@"A new row, each column with its default", @"production write confirmation: a row of defaults")]]) {
+			[self _reloadIfPending];
+			return;
+		}
 		NSError *error = nil;
 		NSArray *row = [tableData insertRowWithValues:@{} error:&error];
 		if (!row) {
@@ -1340,6 +1371,12 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
 			[alert setInformativeText:NSLocalizedString(@"You can only copy single rows.", @"message of panel when trying to copy multiple rows")];
 			[self _presentAlert:alert];
 		}
+		[self _reloadIfPending];
+		return;
+	}
+
+	// A production connection asks first; Cancel copies nothing
+	if (![self _confirmProductionWrite:[self _productionLinesForNewRow:[rows objectAtIndex:(NSUInteger)selectedRow] onlyColumns:nil skippingDefaulted:YES]]) {
 		[self _reloadIfPending];
 		return;
 	}
@@ -1581,6 +1618,9 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
 		}
 	}];
 
+	// A production connection asks first; Cancel keeps the row, with its values, to be finished (as a failed insert)
+	if (![self _confirmProductionWrite:[self _productionLinesForNewRow:row onlyColumns:pendingEditedColumns skippingDefaulted:NO]]) return NO;
+
 	NSError *error = nil;
 	NSArray *inserted = [tableData insertRowWithValues:values error:&error];
 	if (!inserted) {
@@ -1667,6 +1707,21 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
 		return;
 	}
 
+	// A production connection asks first; Cancel writes nothing and the grid shows the stored value again
+	if (![self _confirmProductionWrite:@[[SPProductionWriteConfirmation changeLineForColumn:[column name] from:oldValue to:newValue]]]) {
+		if (errorMessage) {
+			*errorMessage = NSLocalizedString(@"Not saved: saving to the production database was cancelled.", @"value popover: the production confirmation was cancelled");
+			return;
+		}
+		// The cell is edited again, from the edit (once the edit that ended is done ending)
+		NSString *text = [newValue isKindOfClass:[NSString class]] ? newValue : [self _nullPlaceholder];
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[self _editAgainColumn:column row:originalRow text:text];
+		});
+		return;
+	}
+	if (invalidated || [self _refuseWriteWhileBusy]) return;
+
 	NSError *error = nil;
 	if ([tableData updateRow:originalRow column:[column name] value:newValue error:&error]) {
 		// Shown as sent until the reload brings Postgres's own format
@@ -1713,6 +1768,36 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
 	if (invalidated || !reloadPending || [tableView currentEditor]) return;
 	reloadPending = NO;
 	[self reload];
+}
+
+/**
+ * After a production save was cancelled: the cell is edited again, starting from the value that wasn't saved, where
+ * its row still is (not when the rows changed meanwhile, or something is loading): in the field editor sheet where
+ * the cell is edited in it, else in the cell. Return saves (asking again), Escape drops the edit.
+ */
+- (void)_editAgainColumn:(SPPostgresColumn *)column row:(NSArray *)row text:(NSString *)text
+{
+	if (invalidated || [taskRunner isBusy] || [tableView currentEditor] || fieldEditorPending) return;
+	NSUInteger rowIndex = [rows indexOfObjectIdenticalTo:row];
+	NSUInteger columnIndex = [columns indexOfObjectIdenticalTo:column];
+	if (rowIndex == NSNotFound || columnIndex == NSNotFound) return;
+	NSTableColumn *tableColumn = nil;
+	for (NSTableColumn *each in [tableView tableColumns]) {
+		if ((NSUInteger)[[each identifier] integerValue] == columnIndex) tableColumn = each;
+	}
+	if (!tableColumn) return;
+
+	if ([self _editsInSheet] || [self _isLongValueInTableColumn:tableColumn row:(NSInteger)rowIndex] || [text length] > SPPostgresContentInCellEditLimit) {
+		[self _editInSheetTableColumn:tableColumn row:(NSInteger)rowIndex text:text];
+		return;
+	}
+	if (![tableView window]) return;
+	[tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:rowIndex] byExtendingSelection:NO];
+	[[tableView window] makeFirstResponder:tableView];
+	[tableView editColumn:[tableView columnWithIdentifier:[tableColumn identifier]] row:(NSInteger)rowIndex withEvent:nil select:YES];
+	NSText *editor = [tableView currentEditor];
+	[editor setString:text];
+	[editor selectAll:nil];
 }
 
 /// The grid's editing ended (NSTableView, as an NSControl, tells its delegate).
@@ -1924,6 +2009,12 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
  */
 - (void)_editInSheetTableColumn:(NSTableColumn *)tableColumn row:(NSInteger)rowIndex
 {
+	[self _editInSheetTableColumn:tableColumn row:rowIndex text:nil];
+}
+
+/// The field editor sheet on the cell, starting from text (nil: the cell's value).
+- (void)_editInSheetTableColumn:(NSTableColumn *)tableColumn row:(NSInteger)rowIndex text:(NSString *)startText
+{
 	if (invalidated || fieldEditorPending || [taskRunner isBusy]) return;
 	if (rowIndex < 0 || (NSUInteger)rowIndex >= [rows count]) return;
 	SPPostgresColumn *column = [self _columnForTableColumn:tableColumn];
@@ -1932,7 +2023,7 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
 	BOOL canEdit = [self _canEditTableColumn:tableColumn row:rowIndex];
 	NSArray *row = [rows objectAtIndex:(NSUInteger)rowIndex];
 	id value = [row objectAtIndex:(NSUInteger)[[tableColumn identifier] integerValue]];
-	NSString *text = [value isKindOfClass:[NSString class]] ? value : [self _nullPlaceholder];
+	NSString *text = startText ?: ([value isKindOfClass:[NSString class]] ? value : [self _nullPlaceholder]);
 	SPPostgresTableData *data = tableData;
 	fieldEditorPending = YES;
 

@@ -138,6 +138,10 @@ __attribute__((visibility("default")))
 /// nil (the default) shows a sheet on the view's window.
 @property (copy) void (^confirmationPresenter)(NSAlert *alert, void (^completion)(BOOL confirmed));
 
+/// The connection's name while it is a production connection, else nil (the tab's -productionBannerName): a cell's
+/// save, Add, Duplicate and a new row's insert then ask first (SPProductionWriteConfirmation); Cancel writes nothing.
+@property (copy) NSString *(^productionNameProvider)(void);
+
 /// Edits a cell in a sheet (edit mode on): value is the cell's text (NULL as the NULL placeholder); editable is NO for
 /// cells that can't be edited (the sheet then only shows the value). Call completion once with the new value (an
 /// NSString or NSNull; the NULL placeholder means NULL where the column allows it), or nil when cancelled; a

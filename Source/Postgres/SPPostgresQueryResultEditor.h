@@ -92,6 +92,12 @@ __attribute__((visibility("default")))
 /// "schema"."table" of the column's origin, quoted, or nil.
 - (NSString *)qualifiedTableNameOfColumn:(NSUInteger)column;
 
+/// schema.table of the column's origin, unquoted (as a confirmation shows it), or nil.
+- (NSString *)tableNameOfColumn:(NSUInteger)column;
+
+/// The column's origin column name, or nil.
+- (NSString *)originColumnNameOfColumn:(NSUInteger)column;
+
 /// Sets the cell's origin column in the one row the cell's values identify. value: NSString or NSNull. On success the
 /// server's text of the new value (NSString or NSNull) replaces the cell, and every result column of the same origin
 /// column in that row, and is returned. On failure nil; matchCount (if given) is the rows the UPDATE matched when that

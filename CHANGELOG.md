@@ -11,6 +11,7 @@ Upgrading from 2.0.7.
 - A production favorite shows a red **PRODUCTION** badge in the favorites list. While it is open, its tab is red, its name starts with "PRODUCTION · ", and a red PRODUCTION band with the connection's name runs under the title bar, so a production database is hard to mistake for a test one. Saved sessions keep the flag.
 - Sequel Plus for Android reads the same flag when it imports your favorites, so production connections arrive marked.
 - With a production connection open, the MySQL table list's **Filter** box stays in place under the PRODUCTION band (it was pushed out of view, and the table list shrank).
+- On a production connection, every change made in a data grid asks first: a row saved in MySQL's Content view, a cell saved in PostgreSQL's Content view, a row added or duplicated, and a cell saved in either app's Query results (from the cell, the field editor, a date or foreign key picker, or the value popover). The alert names the connection and the table and lists each change as old → new. **Cancel** is the default (Return and Escape), so nothing is written by a stray keypress; **Save** takes a click or ⌘S. After Cancel your edit stays: a MySQL row stays selected and being edited, a cell (or the field editor) opens again with what you typed, the value popover keeps its text, and a new PostgreSQL row stays to be finished. Deleting rows asks as before.
 
 ### Sync favorites between your Macs and Sequel Plus for Android
 - **Settings ▸ Sync** signs this Mac in to Sequel Plus Sync. Sync is by invitation: enter your email, the invitation code you were emailed and a password to create the account, then sign in with the same email and password on your other Macs and in Sequel Plus for Android. Everything is encrypted with your account password before it leaves the Mac, so only you can read it.
@@ -24,6 +25,9 @@ Upgrading from 2.0.7.
 
 ### Settings
 - The Settings window is wider, so all its icons show in the toolbar (Sync and others no longer hide behind the » menu). Each pane sits centred in it.
+
+### Table list
+- MySQL and PostgreSQL table sizes in the table list are written in B, KB, MB, GB and TB (MySQL showed KiB, MiB, GiB; PostgreSQL showed bytes and kB). PostgreSQL's Table Info sizes and the Reduce Storage results use the same units.
 
 ## Sequel Plus 2.0.7
 

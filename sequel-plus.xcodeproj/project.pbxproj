@@ -181,6 +181,7 @@
 		24B915BA726477475C58D6E5 /* SPMySQLStorageReducer.m in Sources */ = {isa = PBXBuildFile; fileRef = 5AEAA6C56DCFCDC53FA4209A /* SPMySQLStorageReducer.m */; };
 		24FD2BD661CD9F93E9E7BBA1 /* SPPostgresExportControllerTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 5C5DCEB912C8FF901B8A33C1 /* SPPostgresExportControllerTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		2567B49E6FB3486DF63C90F7 /* SPPostgresStructureController.m in Sources */ = {isa = PBXBuildFile; fileRef = BDBF6EE9EB3990D6FFFFDC18 /* SPPostgresStructureController.m */; };
+		26D1B010EA4E1B7CDA10AAAE /* SPPostgresProductionWriteTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 44E989C24E803E06ACDDC7CD /* SPPostgresProductionWriteTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		296DC89F0F8FD336002A3258 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 296DC89E0F8FD336002A3258 /* WebKit.framework */; };
 		296DC8B60F909194002A3258 /* MGTemplateEngine.m in Sources */ = {isa = PBXBuildFile; fileRef = 296DC8A70F909194002A3258 /* MGTemplateEngine.m */; };
 		296DC8B70F909194002A3258 /* RegexKitLite.m in Sources */ = {isa = PBXBuildFile; fileRef = 296DC8AB0F909194002A3258 /* RegexKitLite.m */; };
@@ -526,8 +527,10 @@
 		8529DCDAA5C187C47D83387A /* SPSyncAPI.m in Sources */ = {isa = PBXBuildFile; fileRef = E09ADF48F72E239567A1D62B /* SPSyncAPI.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		8779046D6E6E4ADFF354CC21 /* SPSyncQueryScriptTests.m in Sources */ = {isa = PBXBuildFile; fileRef = CC0C0F7ABE96670AA7D4A323 /* SPSyncQueryScriptTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		88C81BF270935CA5B9C92F34 /* SPPostgresAlterDatabaseSheet.m in Sources */ = {isa = PBXBuildFile; fileRef = 3C423F9E2591225A45554AC4 /* SPPostgresAlterDatabaseSheet.m */; };
+		8AB9A2F61FF4E58DD843F3AD /* SPMySQLProductionWriteTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 104F3A50F3C5B63C20E63F03 /* SPMySQLProductionWriteTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		8AEB74567E0627F2E546DB9F /* SPPostgresDocumentTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 55F19AA58361713CEABBFFCA /* SPPostgresDocumentTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		8BFED167D1524CEFF632D02E /* SPPostgresQueryHistoryTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 0C6CE7582AAD62ED23A2A04C /* SPPostgresQueryHistoryTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		8CCD96D959B4497B83EB6F68 /* SPProductionWriteConfirmationTests.m in Sources */ = {isa = PBXBuildFile; fileRef = B592F7713EB89152A22B1E94 /* SPProductionWriteConfirmationTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		8D15AC340486D014006FF6A4 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1058C7A7FEA54F5311CA2CBB /* Cocoa.framework */; };
 		8E9863FD2CB9BAC43C2279D9 /* SPCompactChromeTests.m in Sources */ = {isa = PBXBuildFile; fileRef = A2AD9686A7E24E66E99963C0 /* SPCompactChromeTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		940CBD3E457A96CA8CE71A01 /* SPPostgresExportController.m in Sources */ = {isa = PBXBuildFile; fileRef = 0C372BD774C2E5E1C6BF2C7B /* SPPostgresExportController.m */; };
@@ -680,6 +683,7 @@
 		C9F92714162D39FE0051CB2E /* toolbar-switch-to-browse@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = C9F92713162D39FE0051CB2E /* toolbar-switch-to-browse@2x.png */; };
 		CC0D7CC5B0B5D63544EF4453 /* SPPostgresTableActions.m in Sources */ = {isa = PBXBuildFile; fileRef = 6780F9FDC9BFFC3CA4179A99 /* SPPostgresTableActions.m */; };
 		CC5D399BB9B52A52F2F48CA4 /* SPPostgresCatalog.m in Sources */ = {isa = PBXBuildFile; fileRef = EF862787DAAE51D399F3F9CB /* SPPostgresCatalog.m */; };
+		CC895C6B88D23A3C985F1DD7 /* SPProductionWriteConfirmation.m in Sources */ = {isa = PBXBuildFile; fileRef = 040B54EF9E71F4100615DC10 /* SPProductionWriteConfirmation.m */; };
 		CDD7BF39B92656B438761BD3 /* SPPostgresFavorite.m in Sources */ = {isa = PBXBuildFile; fileRef = 1C25F88C76B92059C0C176EC /* SPPostgresFavorite.m */; };
 		D08C3859817F6580B647F10F /* SPForeignKeyPicker.m in Sources */ = {isa = PBXBuildFile; fileRef = B0BFAFC907EF5241FC26E392 /* SPForeignKeyPicker.m */; };
 		D28CB290E6BA14C093519A94 /* SPPostgresDocument.m in Sources */ = {isa = PBXBuildFile; fileRef = 5241B8488FF45A2225BD7C3C /* SPPostgresDocument.m */; };
@@ -902,6 +906,7 @@
 /* Begin PBXFileReference section */
 		00D9F0269929A794583F949F /* SPConnectionSummary.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Source/SPConnectionSummary.m; sourceTree = SOURCE_ROOT; };
 		02279C28FC332074F3E7B0C3 /* SPPostgresFavoriteNode.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPPostgresFavoriteNode.h; path = Source/Postgres/SPPostgresFavoriteNode.h; sourceTree = SOURCE_ROOT; };
+		040B54EF9E71F4100615DC10 /* SPProductionWriteConfirmation.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Source/SPProductionWriteConfirmation.m; sourceTree = SOURCE_ROOT; };
 		04DFE0585CC90F964DA19806 /* SPMySQLForeignKeyPickerSource.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Source/SPMySQLForeignKeyPickerSource.h; sourceTree = SOURCE_ROOT; };
 		05585A704F3B92C0B2943FA7 /* SPPostgresTableActionsTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresTableActionsTests.m; path = PostgresTests/SPPostgresTableActionsTests.m; sourceTree = SOURCE_ROOT; };
 		066C215977DC6BD382D6D0E2 /* SPPostgresCopyTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresCopyTests.m; path = PostgresTests/SPPostgresCopyTests.m; sourceTree = SOURCE_ROOT; };
@@ -918,6 +923,7 @@
 		0D738DE5F6932DC6C7A5C79B /* SPPostgresQueryStore.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresQueryStore.m; path = Source/Postgres/SPPostgresQueryStore.m; sourceTree = SOURCE_ROOT; };
 		0F602980C1EBFB7E4315A2C2 /* SPPostgresProgressSheet.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPPostgresProgressSheet.h; path = Source/Postgres/SPPostgresProgressSheet.h; sourceTree = SOURCE_ROOT; };
 		0FE252EAF5D7D0E14DD192D3 /* SPTestTCPRelay.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPTestTCPRelay.m; path = PostgresTests/SPTestTCPRelay.m; sourceTree = SOURCE_ROOT; };
+		104F3A50F3C5B63C20E63F03 /* SPMySQLProductionWriteTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPMySQLProductionWriteTests.m; path = PostgresTests/SPMySQLProductionWriteTests.m; sourceTree = SOURCE_ROOT; };
 		1058C7A7FEA54F5311CA2CBB /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = /System/Library/Frameworks/Cocoa.framework; sourceTree = "<absolute>"; };
 		10DD83691E25B350417FED81 /* Postgres Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Postgres Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		10E522F04BE9F4EEC40625E8 /* SPPostgresSequenceController.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPPostgresSequenceController.h; path = Source/Postgres/SPPostgresSequenceController.h; sourceTree = SOURCE_ROOT; };
@@ -1238,6 +1244,7 @@
 		4191CD20B9BFA923CEF48F46 /* SPPostgresFilterRowsControllerTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresFilterRowsControllerTests.m; path = PostgresTests/SPPostgresFilterRowsControllerTests.m; sourceTree = SOURCE_ROOT; };
 		4213E842209E57EF27E71686 /* SPPostgresConnector.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresConnector.m; path = Source/Postgres/SPPostgresConnector.m; sourceTree = SOURCE_ROOT; };
 		4346D1276913E807DFE1CB6A /* SPLoadingSheetTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPLoadingSheetTests.m; path = PostgresTests/SPLoadingSheetTests.m; sourceTree = SOURCE_ROOT; };
+		44E989C24E803E06ACDDC7CD /* SPPostgresProductionWriteTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresProductionWriteTests.m; path = PostgresTests/SPPostgresProductionWriteTests.m; sourceTree = SOURCE_ROOT; };
 		44EECC78D9841BDFBEB694D3 /* SPPostgresCreateStatement.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresCreateStatement.m; path = Source/Postgres/SPPostgresCreateStatement.m; sourceTree = SOURCE_ROOT; };
 		458D7F1A47FA757336162683 /* SPSyncSheets.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPSyncSheets.h; path = Source/Sync/SPSyncSheets.h; sourceTree = SOURCE_ROOT; };
 		45BF5051DBFB3F8B004F9854 /* SPPostgresFieldEditorSheet.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPPostgresFieldEditorSheet.h; path = Source/Postgres/SPPostgresFieldEditorSheet.h; sourceTree = SOURCE_ROOT; };
@@ -1605,6 +1612,7 @@
 		93138C45DBBE918A5BF7A5F2 /* SPForeignKeyPickerDataSource.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Source/SPForeignKeyPickerDataSource.m; sourceTree = SOURCE_ROOT; };
 		932C059CE369EC4ACA15FA32 /* SPPostgresErrors.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPPostgresErrors.h; path = Source/Postgres/SPPostgresErrors.h; sourceTree = SOURCE_ROOT; };
 		9384F1CA5E3790EB4EABEAC9 /* SPPostgresServerProcessesWindowTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresServerProcessesWindowTests.m; path = PostgresTests/SPPostgresServerProcessesWindowTests.m; sourceTree = SOURCE_ROOT; };
+		93BC6AD86C779BF5944D4A2A /* SPProductionWriteConfirmation.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Source/SPProductionWriteConfirmation.h; sourceTree = SOURCE_ROOT; };
 		953898034C7D8C50D359A4CE /* SPPostgresFavoritesStore.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPPostgresFavoritesStore.h; path = Source/Postgres/SPPostgresFavoritesStore.h; sourceTree = SOURCE_ROOT; };
 		9653AA0EE593112C3BDC09A4 /* SPUpdateChecker.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Source/SPUpdateChecker.h; sourceTree = SOURCE_ROOT; };
 		9681420CD426794CAEAD7C50 /* SPSyncAppStore.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPSyncAppStore.h; path = Source/Sync/SPSyncAppStore.h; sourceTree = SOURCE_ROOT; };
@@ -1676,6 +1684,7 @@
 		B57747DB0F7A89D0003B34F9 /* SPFavoriteTextFieldCell.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = SPFavoriteTextFieldCell.m; sourceTree = "<group>"; };
 		B577483A0F7A8B57003B34F9 /* database.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = database.png; sourceTree = "<group>"; };
 		B58731270F838C9E00087794 /* PreferenceDefaults.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = PreferenceDefaults.plist; path = Plists/PreferenceDefaults.plist; sourceTree = "<group>"; };
+		B592F7713EB89152A22B1E94 /* SPProductionWriteConfirmationTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPProductionWriteConfirmationTests.m; path = PostgresTests/SPProductionWriteConfirmationTests.m; sourceTree = SOURCE_ROOT; };
 		B59A08CF891DCE57DAA07551 /* SPPostgresQueryResultEditorTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresQueryResultEditorTests.m; path = PostgresTests/SPPostgresQueryResultEditorTests.m; sourceTree = SOURCE_ROOT; };
 		B5E2C5F90F2353B5007446E0 /* table-property.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "table-property.png"; sourceTree = "<group>"; };
 		B5E92F180F75B2D100012500 /* English */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = English; path = English.lproj/ExportDialog.xib; sourceTree = "<group>"; };
@@ -2517,6 +2526,8 @@
 				17FC36AE141425D600AC3602 /* Frameworks */,
 				5D564FE9B7C26D06342D1F6D /* Postgres */,
 				36E0710D899AB316DF9FB4A7 /* Sync */,
+				93BC6AD86C779BF5944D4A2A /* SPProductionWriteConfirmation.h */,
+				040B54EF9E71F4100615DC10 /* SPProductionWriteConfirmation.m */,
 			);
 			path = Source;
 			sourceTree = "<group>";
@@ -3522,6 +3533,9 @@
 				58313FAD16B3BF3369AB5486 /* SPSyncEndToEndTests.m */,
 				888F6C947CF3B2CFDDAD2EE3 /* SPPreferenceWindowTests.m */,
 				7F3DAA59F9577D2351EC166D /* SPProductionBandFilterTests.m */,
+				B592F7713EB89152A22B1E94 /* SPProductionWriteConfirmationTests.m */,
+				104F3A50F3C5B63C20E63F03 /* SPMySQLProductionWriteTests.m */,
+				44E989C24E803E06ACDDC7CD /* SPPostgresProductionWriteTests.m */,
 			);
 			name = PostgresTests;
 			sourceTree = "<group>";
@@ -4459,6 +4473,7 @@
 				6337BC4E5ED5FAF55ED49F15 /* SPSyncAppStore.m in Sources */,
 				B2160F05DDCD8ACFA49D6B08 /* SPSyncPreferencePane.m in Sources */,
 				6114500E2CA79E30A1CBC182 /* SPSyncSheets.m in Sources */,
+				CC895C6B88D23A3C985F1DD7 /* SPProductionWriteConfirmation.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -4584,6 +4599,9 @@
 				335324F5A6CBE1A7A939051E /* SPSyncEndToEndTests.m in Sources */,
 				C260310C4A6A3C173E45A4A3 /* SPPreferenceWindowTests.m in Sources */,
 				1ED93879014250F967D91C53 /* SPProductionBandFilterTests.m in Sources */,
+				8CCD96D959B4497B83EB6F68 /* SPProductionWriteConfirmationTests.m in Sources */,
+				8AB9A2F61FF4E58DD843F3AD /* SPMySQLProductionWriteTests.m in Sources */,
+				26D1B010EA4E1B7CDA10AAAE /* SPPostgresProductionWriteTests.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

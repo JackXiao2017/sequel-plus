@@ -28,6 +28,7 @@
 #import "SPConstants.h"
 #import "SPStringAdditions.h"
 #import "SPPostgresRowsGrid.h"
+#import "SPProductionWriteConfirmation.h"
 #import <PostgresKit/PostgresKit.h>
 
 // MySQL's Query tab (DBView.xib): 23 pt bars, at the top of the results and at the bottom of the tab
@@ -348,6 +349,7 @@ static const NSUInteger SPPostgresQueryWidthSampleRows = 100;
 @synthesize resultsView;
 @synthesize statusText;
 @synthesize runDidChangeDatabase;
+@synthesize productionNameProvider;
 @synthesize lastRunTransactionStatus;
 @synthesize exportResultHandler;
 @synthesize defaults;
@@ -440,6 +442,7 @@ static const NSUInteger SPPostgresQueryWidthSampleRows = 100;
 	[statusField release];
 	[statementWillRunHook release];
 	[runDidChangeDatabase release];
+	[productionNameProvider release];
 	[exportResultHandler release];
 	[helpHandler release];
 	[previousHistoryMenuItem release];
@@ -533,6 +536,8 @@ static const NSUInteger SPPostgresQueryWidthSampleRows = 100;
 	[(SPPostgresTextView *)editor setCompletionNamesProvider:nil];
 	[runDidChangeDatabase release];
 	runDidChangeDatabase = nil;
+	[productionNameProvider release];
+	productionNameProvider = nil;
 	[exportResultHandler release];
 	exportResultHandler = nil;
 	[helpHandler release];
@@ -2988,6 +2993,37 @@ static const NSUInteger SPPostgresQueryWidthSampleRows = 100;
 }
 
 /**
+ * After a production save was cancelled: the cell is edited again, starting from the value that wasn't saved, while
+ * the same result is shown and nothing runs: in the field editor sheet where the cell is edited in it, else in the
+ * cell. Return saves (asking again), Escape drops the edit.
+ */
+- (void)_editAgainRow:(NSInteger)rowIndex column:(NSInteger)column editor:(SPPostgresQueryResultEditor *)cellEditor text:(NSString *)text
+{
+	if (invalidated || cellEditor != resultEditor || [self _runnerBusy] || fieldEditorPending || [resultsView currentEditor]) return;
+	if (rowIndex < 0 || (NSUInteger)rowIndex >= resultRowCount || column < 0) return;
+
+	if ([defaults boolForKey:SPEditInSheetEnabled] || [text length] > SPPostgresQueryDisplayLimit) {
+		[self _editInSheetRow:rowIndex column:column text:text];
+		return;
+	}
+	NSInteger gridColumn = -1;
+	for (NSTableColumn *tableColumn in [resultsView tableColumns]) {
+		if ([self _resultColumnOfTableColumn:tableColumn] == column) gridColumn = [[resultsView tableColumns] indexOfObjectIdenticalTo:tableColumn];
+	}
+	if (gridColumn < 0 || ![resultsView window]) return;
+	if (approvingEditor != resultEditor) {
+		[approvingEditor release];
+		approvingEditor = [resultEditor retain];
+	}
+	[resultsView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)rowIndex] byExtendingSelection:NO];
+	[[resultsView window] makeFirstResponder:resultsView];
+	[resultsView editColumn:gridColumn row:rowIndex withEvent:nil select:YES];
+	NSText *editor = [resultsView currentEditor];
+	[editor setString:text];
+	[editor selectAll:nil];
+}
+
+/**
  * A cell's new value (from the grid; the field editor sheet's too): saved through the editor to the one row the
  * cell's values identify. A failure shows MySQL's "Error" alert, and the grid shows the old value again. After a save,
  * the tab is told the data changed and the shown statement may run again (see -_scheduleReload).
@@ -3040,6 +3076,26 @@ static const NSUInteger SPPostgresQueryWidthSampleRows = 100;
 	if ([newValue isEqual:oldValue]) return;
 	if (!errorMessage && [oldValue isKindOfClass:[NSString class]] && [oldValue length] > SPPostgresQueryDisplayLimit && [newValue isKindOfClass:[NSString class]]
 		&& [newValue isEqualToString:[oldValue substringToIndex:SPPostgresQueryDisplayLimit]]) return;
+
+	// A production connection asks first; Cancel writes nothing and the grid shows the old value again
+	NSString *productionName = productionNameProvider ? productionNameProvider() : nil;
+	if (productionName) {
+		NSString *columnName = [cellEditor originColumnNameOfColumn:(NSUInteger)column] ?: @"";
+		NSString *line = [SPProductionWriteConfirmation changeLineForColumn:columnName from:oldValue to:newValue];
+		if (![SPProductionWriteConfirmation confirmWriteToConnection:productionName table:[cellEditor tableNameOfColumn:(NSUInteger)column] changes:@[line]]) {
+			if (errorMessage) {
+				*errorMessage = NSLocalizedString(@"Not saved: saving to the production database was cancelled.", @"value popover: the production confirmation was cancelled");
+				return;
+			}
+			// The cell is edited again, from the edit (once the edit that ended is done ending)
+			NSString *text = [newValue isKindOfClass:[NSString class]] ? newValue : [self _nullPlaceholder];
+			dispatch_async(dispatch_get_main_queue(), ^{
+				[self _editAgainRow:rowIndex column:column editor:cellEditor text:text];
+			});
+			return;
+		}
+		if (invalidated || cellEditor != resultEditor || [self _runnerBusy]) return;
+	}
 
 	NSError *error = nil;
 	id saved = [cellEditor saveValue:newValue row:row column:(NSUInteger)column matchCount:NULL error:&error];
@@ -3164,6 +3220,12 @@ static const NSUInteger SPPostgresQueryWidthSampleRows = 100;
  */
 - (void)_editInSheetRow:(NSInteger)rowIndex column:(NSInteger)column
 {
+	[self _editInSheetRow:rowIndex column:column text:nil];
+}
+
+/// The field editor sheet on the cell, starting from text (nil: the cell's value).
+- (void)_editInSheetRow:(NSInteger)rowIndex column:(NSInteger)column text:(NSString *)startText
+{
 	if (invalidated || fieldEditorPending || [self _runnerBusy] || !resultEditor) return;
 	if (column < 0 || rowIndex < 0 || (NSUInteger)rowIndex >= resultRowCount) return;
 
@@ -3175,7 +3237,7 @@ static const NSUInteger SPPostgresQueryWidthSampleRows = 100;
 	}
 
 	id value = [sheetEditor valueAtRow:(NSUInteger)rowIndex column:(NSUInteger)column];
-	NSString *text = [value isKindOfClass:[NSString class]] ? value : [self _nullPlaceholder];
+	NSString *text = startText ?: ([value isKindOfClass:[NSString class]] ? value : [self _nullPlaceholder]);
 	NSArray *fields = [[sheetEditor result] fields];
 	id field = (NSUInteger)column < [fields count] ? [fields objectAtIndex:(NSUInteger)column] : nil;
 	NSString *columnName = [field isKindOfClass:[NSString class]] ? field : @"";

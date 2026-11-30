@@ -65,6 +65,7 @@
 #import "SPMySQLForeignKeyPickerSource.h"
 #import "SPValuePopover.h"
 #import "SPValueFormatter.h"
+#import "SPProductionWriteConfirmation.h"
 #import <pthread.h>
 #import <SPMySQL/SPMySQL.h>
 #include <stdlib.h>
@@ -2489,6 +2490,9 @@ static void *TableContentKVOContext = &TableContentKVOContext;
 	// Iterate through the row contents, constructing the (ordered) arrays of keys and values to be saved
 	NSMutableArray *rowFieldsToSave = [[NSMutableArray alloc] initWithCapacity:[dataColumns count]];
 	NSMutableArray *rowValuesToSave = [[NSMutableArray alloc] initWithCapacity:[dataColumns count]];
+	// On a production connection, the changes as the confirmation lists them
+	NSString *productionName = [tableDocumentInstance productionBannerName];
+	NSMutableArray *changeLines = [NSMutableArray array];
 	NSUInteger i;
 	NSDictionary *fieldDefinition;
 	id rowObject;
@@ -2505,6 +2509,10 @@ static void *TableContentKVOContext = &TableContentKVOContext;
 		// If an edit has taken place, and the field value hasn't changed, the value
 		// can also be skipped
 		if (!isEditingNewRow && [rowObject isEqual:NSArrayObjectAtIndex(oldRow, i)]) continue;
+
+		if (productionName) {
+			[changeLines addObject:[SPProductionWriteConfirmation changeLineForColumn:[fieldDefinition objectForKey:@"name"] from:(isEditingNewRow ? nil : NSArrayObjectAtIndex(oldRow, i)) to:rowObject]];
+		}
 
 		// Prepare to derive the value to save
 		NSString *fieldValue;
@@ -2592,6 +2600,22 @@ static void *TableContentKVOContext = &TableContentKVOContext;
 
 	[rowFieldsToSave release];
 	[rowValuesToSave release];
+
+	// A production connection asks first. Cancel writes nothing: the value popover shows why (the row put back as
+	// stored, its text kept); in the grid the row stays selected and being edited, with its edits
+	if (![SPProductionWriteConfirmation confirmWriteToConnection:productionName table:selectedTable changes:changeLines]) {
+		[[NSNotificationCenter defaultCenter] postNotificationOnMainThreadWithName:@"SMySQLQueryHasBeenPerformed" object:tableDocumentInstance];
+		if (valuePopoverSaving) {
+			valuePopoverSaveError = [NSLocalizedString(@"Not saved: saving to the production database was cancelled.", @"value popover: the production confirmation was cancelled") retain];
+			[self _putEditedRowBack];
+			return NO;
+		}
+		if (currentlyEditingRow >= 0 && currentlyEditingRow < [tableContentView numberOfRows] && [tableContentView selectedRow] != currentlyEditingRow) {
+			[tableContentView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)currentlyEditingRow] byExtendingSelection:NO];
+			[tableContentView scrollRowToVisible:currentlyEditingRow];
+		}
+		return NO;
+	}
 
 	// Run the query
 	[mySQLConnection queryString:queryString];
@@ -2714,6 +2738,34 @@ static void *TableContentKVOContext = &TableContentKVOContext;
 		);
 		return NO;
 	}
+}
+
+/**
+ * After a production save was cancelled: the cell is edited again, starting from the value that wasn't saved, while
+ * nothing runs and no editor is open: in the field editor sheet where the cell is edited in it, else in the cell.
+ * Return saves (asking again), Escape drops the edit.
+ */
+- (void)_editAgainTableColumn:(NSTableColumn *)tableColumn row:(NSUInteger)rowIndex value:(id)value
+{
+	if ([tableDocumentInstance isWorking] || fieldEditor || datePickerOpen || [tableContentView currentEditor]) return;
+	if (rowIndex >= [tableValues count]) return;
+	NSInteger gridColumn = [tableContentView columnWithIdentifier:[tableColumn identifier]];
+	if (gridColumn < 0) return;
+	[tableContentView selectRowIndexes:[NSIndexSet indexSetWithIndex:rowIndex] byExtendingSelection:NO];
+
+	if (![value isKindOfClass:[NSString class]] || [tableContentView shouldUseFieldEditorForRow:rowIndex column:[[tableColumn identifier] integerValue] checkWithLock:NULL]) {
+		reeditValue = [value retain];
+		[self tableView:tableContentView shouldEditTableColumn:tableColumn row:(NSInteger)rowIndex];
+		[reeditValue release];
+		reeditValue = nil;
+		return;
+	}
+	if (![tableContentView window]) return;
+	[[tableContentView window] makeFirstResponder:tableContentView];
+	[tableContentView editColumn:gridColumn row:(NSInteger)rowIndex withEvent:nil select:YES];
+	NSText *editor = [tableContentView currentEditor];
+	[editor setString:value];
+	[editor selectAll:nil];
 }
 
 /// The row being edited shows its stored values again and is no longer being edited (a value popover's failed Save).
@@ -3160,6 +3212,28 @@ static void *TableContentKVOContext = &TableContentKVOContext;
 	NSInteger numberOfPossibleUpdateRows = [[editStatus objectAtIndex:0] integerValue];
 
 	if(numberOfPossibleUpdateRows == 1) {
+
+		// A production connection asks first; Cancel writes nothing and the grid keeps the stored value
+		NSString *productionName = [tableDocumentInstance productionBannerName];
+		if (productionName) {
+			id shownNew = ([anObject isKindOfClass:[NSString class]] && [anObject isEqualToString:[prefs objectForKey:SPNullValue]]) ? [NSNull null] : anObject;
+			id stored = [tableValues cellDataAtRow:rowIndex column:(NSUInteger)[[aTableColumn identifier] integerValue]];
+			NSString *line = [SPProductionWriteConfirmation changeLineForColumn:columnName from:stored to:shownNew];
+			if (![SPProductionWriteConfirmation confirmWriteToConnection:productionName table:tableForColumn changes:@[line]]) {
+				[[NSNotificationCenter defaultCenter] postNotificationName:@"SMySQLQueryHasBeenPerformed" object:tableDocumentInstance];
+				[tableDocumentInstance endTask];
+				if (valuePopoverSaving) {
+					valuePopoverSaveError = [NSLocalizedString(@"Not saved: saving to the production database was cancelled.", @"value popover: the production confirmation was cancelled") retain];
+					return;
+				}
+				// The cell is edited again, from the edit (once the edit or sheet that ended is done ending)
+				id again = [[anObject copy] autorelease];
+				dispatch_async(dispatch_get_main_queue(), ^{
+					[self _editAgainTableColumn:aTableColumn row:rowIndex value:again];
+				});
+				return;
+			}
+		}
 
 		NSString *newObject = nil;
 		if ( [anObject isKindOfClass:[NSCalendarDate class]] ) {
@@ -4312,7 +4386,7 @@ static void *TableContentKVOContext = &TableContentKVOContext;
 				}];
 			}
 
-			id cellValue = [tableValues cellDataAtRow:rowIndex column:[[tableColumn identifier] integerValue]];
+			id cellValue = reeditValue ?: [tableValues cellDataAtRow:rowIndex column:[[tableColumn identifier] integerValue]];
 
 			if ([cellValue isNSNull]) {
 				cellValue = [NSString stringWithString:[prefs objectForKey:SPNullValue]];
