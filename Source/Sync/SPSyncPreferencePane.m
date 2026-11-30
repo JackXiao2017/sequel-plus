@@ -11,6 +11,7 @@
 //                 ( ) Favorites and passwords
 //                 <the selected mode's warning>
 //                 [x] Sync query scripts
+//    Auto sync:   [Every 5 minutes ▾]  (how often it checks other devices; changes here are always sent)
 //    Passwords that couldn't be read silently: …          [Read from Keychain]
 //    Devices:     [MacBook Pro (this Mac)      ▾]          [Sign Out Device]
 //
@@ -21,7 +22,7 @@
 #import "SPConstants.h"
 
 static const CGFloat SPSyncPaneWidth = 600;
-static const CGFloat SPSyncPaneHeight = 332;
+static const CGFloat SPSyncPaneHeight = 388;
 
 /// Top-down coordinates.
 @interface SPSyncPaneView : NSView
@@ -42,6 +43,8 @@ static const CGFloat SPSyncPaneHeight = 332;
 @property (nonatomic, strong, readwrite) NSButton *favoritesAndPasswordsRadio;
 @property (nonatomic, strong, readwrite) NSTextField *modeDescriptionLabel;
 @property (nonatomic, strong, readwrite) NSButton *syncQueryScriptsCheckbox;
+@property (nonatomic, strong, readwrite) NSPopUpButton *autoSyncPopUp;
+@property (nonatomic, strong, readwrite) NSTextField *autoSyncNoteLabel;
 @property (nonatomic, strong, readwrite) NSTextField *unreadableLabel;
 @property (nonatomic, strong, readwrite) NSButton *readFromKeychainButton;
 @property (nonatomic, strong, readwrite) NSPopUpButton *devicesPopUp;
@@ -51,6 +54,7 @@ static const CGFloat SPSyncPaneHeight = 332;
 @implementation SPSyncPreferencePane
 {
 	NSTextField *_whatSyncsLabel;
+	NSTextField *_autoSyncLabel;
 	NSTextField *_devicesLabel;
 	NSBox *_separator;
 	NSArray<NSDictionary *> *_devices;
@@ -154,24 +158,38 @@ static NSTextField *SPSyncSmallWrappingLabel(NSRect frame)
 	self.syncQueryScriptsCheckbox.toolTip = NSLocalizedString(@"The Query editor's text of each favorite syncs to your other devices.", @"sync pane: sync query scripts tooltip");
 	for (NSView *v in @[self.favoritesOnlyRadio, self.favoritesAndPasswordsRadio, self.modeDescriptionLabel, self.syncQueryScriptsCheckbox]) [view addSubview:v];
 
+	// How often other devices' changes are checked
+	_autoSyncLabel = SPSyncLabel(NSLocalizedString(@"Auto sync:", @"sync pane: automatic sync interval label"), NSMakeRect(left, 226, column - left - 8, 17));
+	_autoSyncLabel.alignment = NSTextAlignmentRight;
+	self.autoSyncPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(column - 3, 220, 190, 26) pullsDown:NO];
+	for (NSNumber *interval in [SPSyncService autoSyncIntervals]) {
+		[self.autoSyncPopUp addItemWithTitle:[SPSyncPreferencePane titleForAutoSyncInterval:interval.doubleValue]];
+		self.autoSyncPopUp.lastItem.representedObject = interval;
+	}
+	self.autoSyncPopUp.target = self;
+	self.autoSyncPopUp.action = @selector(changeAutoSyncInterval:);
+	self.autoSyncNoteLabel = SPSyncSmallWrappingLabel(NSMakeRect(column, 250, right - column, 30));
+	self.autoSyncNoteLabel.stringValue = NSLocalizedString(@"How often this Mac checks for changes from your other devices. Changes made on this Mac are always sent a few seconds after you make them.", @"sync pane: automatic sync interval note");
+	for (NSView *v in @[_autoSyncLabel, self.autoSyncPopUp, self.autoSyncNoteLabel]) [view addSubview:v];
+
 	// Passwords that couldn't be read silently
 	CGFloat readW = 160;
-	self.unreadableLabel = SPSyncSmallWrappingLabel(NSMakeRect(left, 222, right - left - readW - 12, 44));
+	self.unreadableLabel = SPSyncSmallWrappingLabel(NSMakeRect(left, 290, right - left - readW - 12, 44));
 	self.unreadableLabel.textColor = [NSColor labelColor];
-	self.readFromKeychainButton = [self pushButton:NSLocalizedString(@"Read from Keychain", @"sync pane: read unreadable passwords from the keychain button") action:@selector(readFromKeychain:) frame:NSMakeRect(right - readW, 222, readW, buttonH)];
+	self.readFromKeychainButton = [self pushButton:NSLocalizedString(@"Read from Keychain", @"sync pane: read unreadable passwords from the keychain button") action:@selector(readFromKeychain:) frame:NSMakeRect(right - readW, 290, readW, buttonH)];
 	self.readFromKeychainButton.toolTip = NSLocalizedString(@"Reads these passwords from the Keychain (macOS may ask you to allow it) and syncs them.", @"sync pane: read from keychain tooltip");
 	[view addSubview:self.unreadableLabel];
 	[view addSubview:self.readFromKeychainButton];
 
 	// Devices
-	_devicesLabel = SPSyncLabel(NSLocalizedString(@"Devices:", @"sync pane: devices label"), NSMakeRect(left, 282, column - left - 8, 17));
+	_devicesLabel = SPSyncLabel(NSLocalizedString(@"Devices:", @"sync pane: devices label"), NSMakeRect(left, 340, column - left - 8, 17));
 	_devicesLabel.alignment = NSTextAlignmentRight;
 	[view addSubview:_devicesLabel];
 	CGFloat deviceW = 150;
-	self.devicesPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(column, 276, right - column - deviceW - 12, 26) pullsDown:NO];
+	self.devicesPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(column, 334, right - column - deviceW - 12, 26) pullsDown:NO];
 	self.devicesPopUp.target = self;
 	self.devicesPopUp.action = @selector(deviceSelected:);
-	self.signOutDeviceButton = [self pushButton:NSLocalizedString(@"Sign Out Device", @"sync pane: sign out device button") action:@selector(signOutDevice:) frame:NSMakeRect(right - deviceW, 273, deviceW, buttonH)];
+	self.signOutDeviceButton = [self pushButton:NSLocalizedString(@"Sign Out Device", @"sync pane: sign out device button") action:@selector(signOutDevice:) frame:NSMakeRect(right - deviceW, 331, deviceW, buttonH)];
 	self.signOutDeviceButton.toolTip = NSLocalizedString(@"Signs the selected device out of sync. It keeps its favorites and has to sign in again to sync.", @"sync pane: sign out device tooltip");
 	[view addSubview:self.devicesPopUp];
 	[view addSubview:self.signOutDeviceButton];
@@ -309,6 +327,11 @@ static NSTextField *SPSyncSmallWrappingLabel(NSRect frame)
 	}
 	[self updateModeDescription];
 
+	// Auto sync (this Mac's choice)
+	for (NSView *v in @[_autoSyncLabel, self.autoSyncPopUp, self.autoSyncNoteLabel]) v.hidden = !showChoice;
+	self.autoSyncPopUp.enabled = signedIn && !needsSignIn;
+	[self selectAutoSyncInterval];
+
 	// Passwords that couldn't be read silently
 	NSArray<NSString *> *unreadable = service.unreadableFavoriteNames;
 	BOOL showUnreadable = signedIn && service.syncPasswords && unreadable.count > 0;
@@ -343,6 +366,46 @@ static NSTextField *SPSyncSmallWrappingLabel(NSRect frame)
 {
 	BOOL passwords = self.favoritesAndPasswordsRadio.state == NSControlStateValueOn;
 	self.modeDescriptionLabel.stringValue = passwords ? [SPSyncSheets favoritesAndPasswordsWarning] : [SPSyncSheets favoritesOnlyWarning];
+}
+
+#pragma mark - Auto sync
+
++ (NSString *)titleForAutoSyncInterval:(NSTimeInterval)interval
+{
+	switch ((NSInteger)interval) {
+		case 0: return NSLocalizedString(@"Off", @"sync pane: automatic sync off");
+		case 60: return NSLocalizedString(@"Every minute", @"sync pane: automatic sync every minute");
+		case 300: return NSLocalizedString(@"Every 5 minutes", @"sync pane: automatic sync every 5 minutes");
+		case 600: return NSLocalizedString(@"Every 10 minutes", @"sync pane: automatic sync every 10 minutes");
+		case 900: return NSLocalizedString(@"Every 15 minutes", @"sync pane: automatic sync every 15 minutes");
+		case 1800: return NSLocalizedString(@"Every 30 minutes", @"sync pane: automatic sync every 30 minutes");
+		case 3600: return NSLocalizedString(@"Every hour", @"sync pane: automatic sync every hour");
+		case 14400: return NSLocalizedString(@"Every 4 hours", @"sync pane: automatic sync every 4 hours");
+		case 86400: return NSLocalizedString(@"Every day", @"sync pane: automatic sync every day");
+		default: return [NSString stringWithFormat:NSLocalizedString(@"Every %ld seconds", @"sync pane: automatic sync other interval (seconds)"), (long)interval];
+	}
+}
+
+/// Shows the service's interval (one that isn't a choice, e.g. a test's, gets its own item).
+- (void)selectAutoSyncInterval
+{
+	NSTimeInterval current = self.service.periodicInterval;
+	for (NSMenuItem *item in self.autoSyncPopUp.itemArray) {
+		if ([item.representedObject doubleValue] == current) { [self.autoSyncPopUp selectItem:item]; return; }
+	}
+	for (NSMenuItem *item in [self.autoSyncPopUp.itemArray copy]) {
+		if (![[SPSyncService autoSyncIntervals] containsObject:item.representedObject]) [self.autoSyncPopUp removeItemAtIndex:[self.autoSyncPopUp indexOfItem:item]];
+	}
+	[self.autoSyncPopUp addItemWithTitle:[SPSyncPreferencePane titleForAutoSyncInterval:current]];
+	self.autoSyncPopUp.lastItem.representedObject = @(current);
+	[self.autoSyncPopUp selectItem:self.autoSyncPopUp.lastItem];
+}
+
+- (IBAction)changeAutoSyncInterval:(id)sender
+{
+	NSNumber *interval = self.autoSyncPopUp.selectedItem.representedObject;
+	if (![interval isKindOfClass:[NSNumber class]]) return;
+	self.service.periodicInterval = interval.doubleValue;
 }
 
 #pragma mark - Devices

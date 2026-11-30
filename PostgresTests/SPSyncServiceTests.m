@@ -382,8 +382,8 @@ static NSDictionary *Section(NSArray *children)
 {
 	SPServiceMac *a = [self macWithSection:Section(@[Fav(1, @"One", @"h1")])];
 	[self createAccount:a];
-	[a.service start]; // the launch pass
-	[self waitForPasses:2 of:a.service];
+	[a.service start]; // synced just now: no launch pass (not due)
+	[self spin:0.5];
 	NSUInteger passes = a.service.completedPassCount;
 
 	[[NSNotificationCenter defaultCenter] postNotificationName:SPFavoritesDidSaveNotification object:nil];
@@ -402,6 +402,158 @@ static NSDictionary *Section(NSArray *children)
 	[self waitForPasses:passes + 3 of:a.service];
 	[self spin:0.5];
 	XCTAssertEqual(a.service.completedPassCount, passes + 3);
+}
+
+#pragma mark - Automatic sync interval
+
+- (void)testAutoSyncIntervalsAreTheChoices
+{
+	XCTAssertEqualObjects([SPSyncService autoSyncIntervals], (@[@60, @300, @600, @900, @1800, @3600, @14400, @86400, @0]));
+}
+
+- (void)testAutoSyncChecksAtTheChosenIntervalAndOffStopsThem
+{
+	SPServiceMac *a = [self macWithSection:Section(@[Fav(1, @"One", @"h1")])];
+	[self createAccount:a];
+	a.service.periodicInterval = 1.0;
+	[a.service start];
+	NSUInteger passes = a.service.completedPassCount;
+	[self waitForPasses:passes + 2 of:a.service];
+	XCTAssertGreaterThanOrEqual(a.service.completedPassCount, passes + 2, @"checks every second");
+
+	a.service.periodicInterval = 0; // Off, while running
+	[self spin:0.3];
+	[self waitUntil:^BOOL{ return a.service.status != SPSyncStatusSyncing; } timeout:10];
+	passes = a.service.completedPassCount;
+	[self spin:2.5];
+	XCTAssertEqual(a.service.completedPassCount, passes, @"Off: no automatic checks");
+}
+
+- (void)testIntervalNotDueSkipsLaunchCheck
+{
+	SPServiceMac *a = [self macWithSection:Section(@[Fav(1, @"One", @"h1")])];
+	[self createAccount:a];
+	NSUInteger passes = a.service.completedPassCount;
+	a.service.periodicInterval = 3600; // synced just now: the next check is in an hour
+	[a.service start];
+	[self spin:1.5];
+	XCTAssertEqual(a.service.completedPassCount, passes, @"not due at launch");
+}
+
+- (void)testOffStillSendsLocalChanges
+{
+	SPServiceMac *a = [self macWithSection:Section(@[Fav(1, @"One", @"h1")])];
+	[self createAccount:a];
+	a.service.periodicInterval = 0;
+	a.service.debounceInterval = 0.2;
+	[a.service start];
+	[self spin:0.5];
+	NSUInteger passes = a.service.completedPassCount;
+
+	NSMutableDictionary *section = [a.store.section mutableCopy];
+	section[@"Children"] = @[Fav(1, @"One", @"h1"), Fav(2, @"Two", @"h2")];
+	a.store.section = section;
+	[[NSNotificationCenter defaultCenter] postNotificationName:SPFavoritesDidSaveNotification object:nil];
+	[self waitForPasses:passes + 1 of:a.service];
+	XCTAssertEqual([self liveItemsOfKind:@"connection"], 2u, @"the new favorite was sent");
+	XCTAssertFalse(a.service.localChangesPending);
+}
+
+- (void)testUnsentLocalChangesAreSentAtNextLaunchEvenWhenOff
+{
+	SPServiceMac *a = [self macWithSection:Section(@[Fav(1, @"One", @"h1")])];
+	[self createAccount:a];
+	a.service.periodicInterval = 0;
+	a.service.debounceInterval = 100; // quits before the debounced pass
+	[a.service start];
+	NSMutableDictionary *section = [a.store.section mutableCopy];
+	section[@"Children"] = @[Fav(1, @"One", @"h1"), Fav(2, @"Two", @"h2")];
+	a.store.section = section;
+	[[NSNotificationCenter defaultCenter] postNotificationName:SPFavoritesDidSaveNotification object:nil];
+	XCTAssertTrue([self waitUntil:^BOOL{ return a.service.localChangesPending; } timeout:10]);
+	[a.service stop];
+	XCTAssertEqual([self liveItemsOfKind:@"connection"], 1u);
+
+	SPSyncService *relaunched = [self serviceInDirectory:[a.dir URLByAppendingPathComponent:@"Sync"] credentials:a.credentials favorites:a.store];
+	relaunched.periodicInterval = 0;
+	[relaunched start];
+	[self waitForPasses:1 of:relaunched];
+	XCTAssertEqual([self liveItemsOfKind:@"connection"], 2u, @"sent at launch");
+	XCTAssertFalse(relaunched.localChangesPending);
+	[relaunched stop];
+
+	SPSyncService *again = [self serviceInDirectory:[a.dir URLByAppendingPathComponent:@"Sync"] credentials:a.credentials favorites:a.store];
+	again.periodicInterval = 0;
+	[again start];
+	XCTAssertTrue([self waitUntil:^BOOL{ return again.signedIn; } timeout:10]);
+	[self spin:1.0];
+	XCTAssertEqual(again.completedPassCount, 0u, @"Off and nothing to send: no launch pass");
+}
+
+- (void)testQueryScriptSaveTriggersSyncWhileScriptsSync
+{
+	SPServiceMac *a = [self macWithSection:Section(@[Fav(1, @"One", @"h1")])];
+	[self createAccount:a];
+	a.service.periodicInterval = 0;
+	a.service.scriptDebounceInterval = 0.2;
+	[a.service start];
+	[self spin:0.5];
+	NSUInteger passes = a.service.completedPassCount;
+	[[NSNotificationCenter defaultCenter] postNotificationName:SPQueryScriptDidSaveNotification object:nil];
+	[self spin:1.0];
+	XCTAssertEqual(a.service.completedPassCount, passes, @"scripts don't sync: no pass");
+
+	XCTAssertNil([self await:^(void (^done)(NSError *)) { [a.service setSyncPasswords:NO syncQueryScripts:YES completion:done]; }]);
+	[self waitUntil:^BOOL{ return a.service.status != SPSyncStatusSyncing; } timeout:10];
+	passes = a.service.completedPassCount;
+	[[NSNotificationCenter defaultCenter] postNotificationName:SPQueryScriptDidSaveNotification object:nil];
+	[self waitForPasses:passes + 1 of:a.service];
+}
+
+- (void)testIntervalIsKeptInDefaults
+{
+	NSString *suite = [NSString stringWithFormat:@"SPSyncServiceTests.%@", [NSUUID UUID].UUIDString];
+	NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+	@try {
+		SPServiceMac *a = [self macWithSection:Section(@[])];
+		a.service.settingsDefaults = defaults;
+		XCTAssertEqual(a.service.periodicInterval, 3600, @"nothing saved: unchanged");
+		a.service.periodicInterval = 900;
+		XCTAssertEqual([defaults integerForKey:SPSyncAutoSyncIntervalKey], 900);
+
+		SPServiceMac *b = [self macWithSection:Section(@[])];
+		b.service.settingsDefaults = defaults;
+		XCTAssertEqual(b.service.periodicInterval, 900);
+		b.service.periodicInterval = 0;
+		SPServiceMac *c = [self macWithSection:Section(@[])];
+		c.service.settingsDefaults = defaults;
+		XCTAssertEqual(c.service.periodicInterval, 0, @"Off is kept");
+	} @finally {
+		[defaults removePersistentDomainForName:suite];
+	}
+}
+
+- (void)testPaneAutoSyncPopUpSetsTheInterval
+{
+	SPServiceMac *a = [self macWithSection:Section(@[Fav(1, @"One", @"h1")])];
+	a.service.periodicInterval = 300;
+	SPSyncPreferencePane *pane = [[SPSyncPreferencePane alloc] initWithService:a.service];
+	(void)[pane preferencePaneView];
+	[pane preferencePaneWillBeShown];
+	XCTAssertTrue(pane.autoSyncPopUp.hidden, @"signed out: hidden");
+
+	[self createAccount:a];
+	XCTAssertTrue([self waitUntil:^BOOL{ return !pane.autoSyncPopUp.hidden; } timeout:10]);
+	XCTAssertEqualObjects(pane.autoSyncPopUp.itemTitles, (@[@"Every minute", @"Every 5 minutes", @"Every 10 minutes", @"Every 15 minutes", @"Every 30 minutes", @"Every hour", @"Every 4 hours", @"Every day", @"Off"]));
+	XCTAssertEqualObjects(pane.autoSyncPopUp.titleOfSelectedItem, @"Every 5 minutes");
+	XCTAssertTrue([pane.autoSyncNoteLabel.stringValue containsString:@"always sent"], @"%@", pane.autoSyncNoteLabel.stringValue);
+
+	[pane.autoSyncPopUp selectItemWithTitle:@"Every 4 hours"];
+	[pane changeAutoSyncInterval:pane.autoSyncPopUp];
+	XCTAssertEqual(a.service.periodicInterval, 14400);
+	[pane.autoSyncPopUp selectItemWithTitle:@"Off"];
+	[pane changeAutoSyncInterval:pane.autoSyncPopUp];
+	XCTAssertEqual(a.service.periodicInterval, 0);
 }
 
 - (void)testKeepThemPutsFavoritesBackWithoutPausing
@@ -431,8 +583,8 @@ static NSDictionary *Section(NSArray *children)
 
 	// Automatic sync goes on, and nothing is asked again
 	b.service.debounceInterval = 0.2;
-	[b.service start];
-	[self waitForPasses:b.service.completedPassCount + 1 of:b.service]; // the launch pass
+	[b.service start]; // synced just now: no launch pass (not due)
+	[self spin:0.5];
 	NSUInteger passes = b.service.completedPassCount;
 	[[NSNotificationCenter defaultCenter] postNotificationName:SPFavoritesDidSaveNotification object:nil];
 	[self waitForPasses:passes + 1 of:b.service];

@@ -44,6 +44,9 @@ __attribute__((visibility("default")))
 @property (nonatomic) BOOL needsSignIn;
 /// "Favorites and passwords" moved Keychain items into the store; they are deleted after the next successful upload.
 @property (nonatomic) BOOL keychainCleanupPending;
+/// Favorites or query scripts were saved on this Mac since the last successful pass: sent at the next launch even when
+/// automatic sync is off.
+@property (nonatomic) BOOL localChangesPending;
 
 /// itemID → {kind, version, base}
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *items;

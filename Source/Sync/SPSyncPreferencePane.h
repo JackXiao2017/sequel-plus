@@ -3,7 +3,8 @@
 //  Sequel Plus
 //
 //  Settings ▸ Sync: the service address, sign-in / account creation, the account's status (last sync, errors, a pause),
-//  Sync Now / Sign Out, what syncs (favorites only, or favorites and passwords; query scripts), the favorites whose
+//  Sync Now / Sign Out, what syncs (favorites only, or favorites and passwords; query scripts), how often this Mac checks
+//  for changes from other devices (Auto sync), the favorites whose
 //  passwords couldn't be read silently (Read from Keychain), and the account's devices. The view is built in code
 //  (-loadView); it follows SPSyncStatusDidChangeNotification. Sheets go on the pane's window (SPSyncSheets).
 //
@@ -38,6 +39,8 @@ __attribute__((visibility("default")))
 - (IBAction)syncNow:(nullable id)sender;
 - (IBAction)signOut:(nullable id)sender;
 - (IBAction)changeWhatSyncs:(nullable id)sender;
+/// Auto sync: sets the service's periodicInterval to the selected choice.
+- (IBAction)changeAutoSyncInterval:(nullable id)sender;
 - (IBAction)readFromKeychain:(nullable id)sender;
 - (IBAction)signOutDevice:(nullable id)sender;
 
@@ -53,6 +56,9 @@ __attribute__((visibility("default")))
 @property (nonatomic, strong, readonly) NSButton *favoritesAndPasswordsRadio;
 @property (nonatomic, strong, readonly) NSTextField *modeDescriptionLabel;
 @property (nonatomic, strong, readonly) NSButton *syncQueryScriptsCheckbox;
+/// Auto sync: Every minute … Every day, Off (shown while signed in).
+@property (nonatomic, strong, readonly) NSPopUpButton *autoSyncPopUp;
+@property (nonatomic, strong, readonly) NSTextField *autoSyncNoteLabel;
 @property (nonatomic, strong, readonly) NSTextField *unreadableLabel;
 @property (nonatomic, strong, readonly) NSButton *readFromKeychainButton;
 @property (nonatomic, strong, readonly) NSPopUpButton *devicesPopUp;

@@ -3,7 +3,9 @@
 //  Sequel Plus
 //
 //  The sync client as the app sees it: sign in / create account / password reset / sign out, the account's settings
-//  (passwords, query scripts), the triggers (launch, every 5 minutes, 3 s after the favorites were saved, Sync Now) and
+//  (passwords, query scripts), the triggers (launch and every periodicInterval — the checks for changes from other
+//  devices, every 5 minutes unless chosen otherwise, or off —, 3 s after the favorites were saved, 10 s after a query
+//  script was saved, Sync Now) and
 //  the status. Main-thread API; network and passes run on a private serial queue, one pass at a time (a trigger during
 //  a pass schedules one more). Properties are updated on the main thread (never read SPSyncState from the UI).
 //
@@ -29,6 +31,8 @@ typedef NS_ENUM(NSInteger, SPSyncStatus) {
 extern __attribute__((visibility("default"))) NSString * const SPSyncDefaultServerURL;
 /// The Keychain service of the account's credentials item.
 extern __attribute__((visibility("default"))) NSString * const SPSyncCredentialsService;
+/// settingsDefaults key of periodicInterval (seconds, an NSNumber; 0 = automatic sync off).
+extern __attribute__((visibility("default"))) NSString * const SPSyncAutoSyncIntervalKey;
 
 __attribute__((visibility("default")))
 @interface SPSyncService : NSObject <SPSyncEngineDelegate>
@@ -57,6 +61,8 @@ __attribute__((visibility("default")))
 @property (nonatomic, readonly) NSArray<NSString *> *unreadableFavoriteNames;
 /// Automatic sync is paused after a cancelled first sync, until -syncNow.
 @property (nonatomic, readonly) BOOL paused;
+/// Favorites or query scripts were saved here since the last successful pass (persisted: sent at the next launch).
+@property (nonatomic, readonly) BOOL localChangesPending;
 @property (nonatomic, readonly, getter=isSignedIn) BOOL signedIn;
 
 #pragma mark Account
@@ -119,8 +125,11 @@ __attribute__((visibility("default")))
 /// Restores the account from the stored credentials synchronously and installs the password router if needed (the app
 /// calls it in applicationWillFinishLaunching:, before files opened at launch read passwords). Idempotent; -start calls it.
 - (void)restore;
-/// Restores the account (-restore), then syncs now, every
-/// periodicInterval and debounceInterval after the last SPFavoritesDidSaveNotification. Not called under XCTest by the app.
+/// Restores the account (-restore), then syncs: at launch when a check is due (periodicInterval since the last pass) or
+/// changes made here weren't sent yet (localChangesPending); whenever a check is due (never while periodicInterval is 0);
+/// debounceInterval after the last SPFavoritesDidSaveNotification and scriptDebounceInterval after the last
+/// SPQueryScriptDidSaveNotification while query scripts sync (always: changes made here are sent whatever the
+/// interval). Not called under XCTest by the app.
 - (void)start;
 /// Stops the timers and observers.
 - (void)stop;
@@ -139,7 +148,16 @@ __attribute__((visibility("default")))
 #pragma mark Configuration (before -start / sign-in)
 
 @property (nonatomic) NSTimeInterval debounceInterval; // 3
-@property (nonatomic) NSTimeInterval periodicInterval; // 300
+@property (nonatomic) NSTimeInterval scriptDebounceInterval; // 10
+/// How often this Mac checks the account for changes from other devices (seconds; 0 = never, automatic sync off). 300
+/// unless settingsDefaults has a choice. Can change at any time; kept in settingsDefaults. Changes made on this Mac are
+/// sent whatever it is (a pass that sends them also brings in what changed elsewhere).
+@property (nonatomic) NSTimeInterval periodicInterval;
+/// Where periodicInterval is kept (SPSyncAutoSyncIntervalKey); setting it reads the saved choice. nil: not kept. The
+/// app's: the standard user defaults (per Mac; not synced).
+@property (nonatomic, strong, nullable) NSUserDefaults *settingsDefaults;
+/// The choices Settings ▸ Sync offers, in order: 1, 5, 10, 15, 30 minutes, 1 hour, 4 hours, 1 day, then 0 (off).
++ (NSArray<NSNumber *> *)autoSyncIntervals;
 /// The name the server shows for this Mac (default: the computer name).
 @property (nonatomic, copy) NSString *deviceName;
 /// The Keychain for migration, write-back and renames (bypassesRouter is set). Tests install a fake backend.

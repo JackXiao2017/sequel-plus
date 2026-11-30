@@ -327,6 +327,7 @@ NSString *SPFavoriteSSLCACertFileLocationKey             = @"sslCACertFileLocati
 NSString *SPFavoriteUseCompressionKey                    = @"useCompression";
 NSString *SPConnectionFavoritesChangedNotification       = @"SPConnectionFavoritesChanged";
 NSString *SPQueryScriptDidChangeExternallyNotification   = @"SPQueryScriptDidChangeExternally";
+NSString *SPQueryScriptDidSaveNotification               = @"SPQueryScriptDidSave";
 NSString *SPFavoritesDidSaveNotification                 = @"SPFavoritesDidSave";
 NSString *SPSyncStatusDidChangeNotification              = @"SPSyncStatusDidChange";
 

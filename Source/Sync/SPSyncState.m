@@ -201,6 +201,7 @@ static BOOL SPSyncWritePrivateFile(NSString *path, NSData *data, NSError **error
 	state.paused = [d[@"paused"] boolValue];
 	state.needsSignIn = [d[@"needsSignIn"] boolValue];
 	state.keychainCleanupPending = [d[@"keychainCleanupPending"] boolValue];
+	state.localChangesPending = [d[@"localChangesPending"] boolValue];
 	state.items = SPSyncMutableDictionary(d[@"items"]);
 	state.itemIDByLocalKey = SPSyncMutableDictionary(d[@"itemIDByLocalKey"]);
 	state.itemIDByScriptKey = SPSyncMutableDictionary(d[@"itemIDByScriptKey"]);
@@ -230,6 +231,7 @@ static BOOL SPSyncWritePrivateFile(NSString *path, NSData *data, NSError **error
 	d[@"paused"] = @(_paused);
 	d[@"needsSignIn"] = @(_needsSignIn);
 	d[@"keychainCleanupPending"] = @(_keychainCleanupPending);
+	d[@"localChangesPending"] = @(_localChangesPending);
 	d[@"items"] = _items;
 	d[@"itemIDByLocalKey"] = _itemIDByLocalKey;
 	d[@"itemIDByScriptKey"] = _itemIDByScriptKey;

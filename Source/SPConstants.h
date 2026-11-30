@@ -543,6 +543,8 @@ extern NSString *SPFavoriteUseCompressionKey;
 extern NSString *SPConnectionFavoritesChangedNotification;
 /// Posted on the main thread after sync wrote a query script (userInfo "key": the SPQueryScriptStore key).
 extern NSString *SPQueryScriptDidChangeExternallyNotification __attribute__((visibility("default")));
+/// Posted on the main thread after a Query editor saved the person's edit (userInfo "key": the SPQueryScriptStore key).
+extern NSString *SPQueryScriptDidSaveNotification __attribute__((visibility("default")));
 /// Posted on the main thread by every save of SPFavoritesController (-saveFavorites, -saveFavoritesSynchronously and
 /// everything that calls them, e.g. the favorites list's inline rename); not by sync's own write of the favorites.
 extern NSString *SPFavoritesDidSaveNotification __attribute__((visibility("default")));

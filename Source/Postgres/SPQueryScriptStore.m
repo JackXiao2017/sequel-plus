@@ -240,6 +240,8 @@ static void (^SPQueryScriptDefaultBackupText)(NSString *, NSString *) = nil;
 	}
 	if (![store saveScript:text forKey:key error:&error]) {
 		NSLog(@"The Query editor's text could not be saved: %@", error ? [error localizedDescription] : @"no key");
+	} else {
+		[[NSNotificationCenter defaultCenter] postNotificationName:SPQueryScriptDidSaveNotification object:store userInfo:@{@"key": key}];
 	}
 	[self _setShownScript:text];
 }

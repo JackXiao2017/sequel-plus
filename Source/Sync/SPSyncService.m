@@ -33,6 +33,7 @@ static BOOL SPSyncIsLocalTestServer(NSString *address)
 	return ([c.scheme isEqualToString:@"http"] || [c.scheme isEqualToString:@"https"]) && ([host isEqualToString:@"127.0.0.1"] || [host isEqualToString:@"localhost"]);
 }
 NSString * const SPSyncCredentialsService = @"Sequel Plus Sync";
+NSString * const SPSyncAutoSyncIntervalKey = @"SPSyncAutoSyncInterval";
 
 static const NSInteger SPSyncServiceErrorCode = 1300;
 
@@ -68,6 +69,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 @property (nonatomic, readwrite, getter=isSignedIn) BOOL signedIn;
 @property (nonatomic, readwrite) NSUInteger completedPassCount;
 @property (nonatomic, readwrite) BOOL awaitingChoice;
+@property (nonatomic, readwrite) BOOL localChangesPending;
 @end
 
 @implementation SPSyncService {
@@ -98,8 +100,9 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	// Owned by the main thread
 	BOOL _started;
 	BOOL _passRunning, _passPending, _pendingManual;
-	NSUInteger _debounceGeneration;
+	NSUInteger _debounceGeneration, _scriptDebounceGeneration;
 	NSTimer *_timer;
+	NSDate *_lastPassStartedAt; // the latest automatic check's reference (with lastSyncDate)
 	NSDictionary<NSString *, NSString *> *_scriptItemIDs;
 	BOOL _installedBackupHandler;
 }
@@ -119,6 +122,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 		shared = [[self alloc] initWithDirectory:directory credentialStore:[[SPSyncKeychainCredentialStore alloc] init]
 		                               transport:nil favorites:[[SPSyncFavoritesControllerStore alloc] init]];
 		shared.queryScriptStore = [SPQueryScriptStore sharedStore];
+		shared.settingsDefaults = [NSUserDefaults standardUserDefaults];
 	});
 	return shared;
 }
@@ -134,6 +138,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 		_backups = [[SPSyncBackups alloc] initWithDirectory:[directory URLByAppendingPathComponent:@"Backups" isDirectory:YES]];
 		_queue = dispatch_queue_create("com.sequelplus.sync", DISPATCH_QUEUE_SERIAL);
 		_debounceInterval = 3;
+		_scriptDebounceInterval = 10;
 		_periodicInterval = 300;
 		_serverURL = SPSyncDefaultServerURL;
 		_unreadableFavoriteNames = @[];
@@ -820,6 +825,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 		return;
 	}
 	_passRunning = YES;
+	_lastPassStartedAt = [NSDate date];
 	dispatch_async(_queue, ^{
 		[self queue_runPassManual:manual error:NULL];
 		[self queue_publish];
@@ -862,6 +868,11 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 		[_state save:NULL];
 	}
 	_syncing = NO;
+	// What was saved here before this pass is sent (a save during the pass marks it again after the pass: same queue)
+	if (ok && _state.localChangesPending) {
+		_state.localChangesPending = NO;
+		[_state save:NULL];
+	}
 	if (!ok && error) *error = passError;
 	return ok;
 }
@@ -908,6 +919,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 		s[@"syncPasswords"] = @(pending ? [pending[@"syncPasswords"] boolValue] : state.syncPasswords);
 		s[@"syncQueryScripts"] = @(pending ? [pending[@"syncQueryScripts"] boolValue] : state.syncQueryScripts);
 		s[@"paused"] = @(state.paused);
+		s[@"localPending"] = @(state.localChangesPending);
 		s[@"needsSignIn"] = @(state.needsSignIn);
 		if (state.lastSyncAt) s[@"lastSyncAt"] = @(state.lastSyncAt);
 		NSString *message = _modeMessage ?: state.lastError;
@@ -941,6 +953,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	self.syncPasswords = [s[@"syncPasswords"] boolValue];
 	self.syncQueryScripts = [s[@"syncQueryScripts"] boolValue];
 	self.paused = [s[@"paused"] boolValue];
+	self.localChangesPending = [s[@"localPending"] boolValue];
 	self.lastSyncDate = s[@"lastSyncAt"] ? [NSDate dateWithTimeIntervalSince1970:[s[@"lastSyncAt"] longLongValue] / 1000.0] : nil;
 	self.lastErrorMessage = s[@"message"];
 	if (s[@"unreadable"]) self.unreadableFavoriteNames = s[@"unreadable"]; else if (!signedIn) self.unreadableFavoriteNames = @[];
@@ -999,21 +1012,73 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	if (!self.signedIn) dispatch_sync(_queue, ^{ [self queue_restore]; });
 }
 
++ (NSArray<NSNumber *> *)autoSyncIntervals
+{
+	return @[@60, @300, @600, @900, @1800, @3600, @14400, @86400, @0];
+}
+
+- (void)setSettingsDefaults:(NSUserDefaults *)settingsDefaults
+{
+	_settingsDefaults = settingsDefaults;
+	id saved = [settingsDefaults objectForKey:SPSyncAutoSyncIntervalKey];
+	if ([saved isKindOfClass:[NSNumber class]] && [saved doubleValue] >= 0) {
+		_periodicInterval = [saved doubleValue];
+		if (_started) [self scheduleAutoCheck];
+	}
+}
+
+- (void)setPeriodicInterval:(NSTimeInterval)periodicInterval
+{
+	_periodicInterval = MAX(0, periodicInterval);
+	[self.settingsDefaults setObject:@(_periodicInterval) forKey:SPSyncAutoSyncIntervalKey];
+	if (_started) [self scheduleAutoCheck];
+}
+
+/// A check for changes from other devices is due: automatic sync is on and periodicInterval passed since the last pass
+/// (started here, or finished as lastSyncDate says — also before a relaunch).
+- (BOOL)autoCheckDue
+{
+	NSTimeInterval interval = self.periodicInterval;
+	if (interval <= 0) return NO;
+	NSDate *reference = _lastPassStartedAt;
+	NSDate *synced = self.lastSyncDate;
+	if (synced && (!reference || [synced compare:reference] == NSOrderedDescending)) reference = synced;
+	return !reference || -[reference timeIntervalSinceNow] >= interval * 0.98;
+}
+
+/// The timer only looks at the clock (at most every minute), so a long interval survives sleep and relaunches.
+- (void)scheduleAutoCheck
+{
+	[_timer invalidate];
+	_timer = nil;
+	NSTimeInterval interval = self.periodicInterval;
+	if (interval <= 0) return;
+	NSTimeInterval tick = MAX(0.05, MIN(60, interval / 4));
+	__weak SPSyncService *weakSelf = self;
+	_timer = [NSTimer scheduledTimerWithTimeInterval:tick repeats:YES block:^(NSTimer *timer) {
+		SPSyncService *service = weakSelf;
+		if ([service autoCheckDue]) [service requestPassManual:NO];
+	}];
+	_timer.tolerance = MIN(10, tick / 4);
+}
+
 - (void)start
 {
 	if (_started) return;
 	_started = YES;
 	[self restore];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(favoritesDidSave:) name:SPFavoritesDidSaveNotification object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(queryScriptDidSave:) name:SPQueryScriptDidSaveNotification object:nil];
+	[self scheduleAutoCheck];
+	// The launch pass, after the restored status reached the main thread: when a check is due or changes made here
+	// weren't sent
 	__weak SPSyncService *weakSelf = self;
-	_timer = [NSTimer scheduledTimerWithTimeInterval:self.periodicInterval repeats:YES block:^(NSTimer *timer) {
-		[weakSelf requestPassManual:NO];
-	}];
-	_timer.tolerance = 10;
-	// The launch pass, after the restored status reached the main thread
 	dispatch_async(_queue, ^{
 		[self queue_publish];
-		dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf requestPassManual:NO]; });
+		dispatch_async(dispatch_get_main_queue(), ^{
+			SPSyncService *service = weakSelf;
+			if (service && service->_started && (service.localChangesPending || [service autoCheckDue])) [service requestPassManual:NO];
+		});
 	});
 }
 
@@ -1023,16 +1088,44 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	_timer = nil;
 	_started = NO;
 	_debounceGeneration++;
+	_scriptDebounceGeneration++;
 	[[NSNotificationCenter defaultCenter] removeObserver:self name:SPFavoritesDidSaveNotification object:nil];
+	[[NSNotificationCenter defaultCenter] removeObserver:self name:SPQueryScriptDidSaveNotification object:nil];
+}
+
+/// Persists that something was saved here (sent at the next launch if the app quits first). On the queue, so a save
+/// during a pass is marked after that pass cleared the mark.
+- (void)markLocalChanges
+{
+	if (!self.signedIn) return;
+	dispatch_async(_queue, ^{
+		if (!self->_state || self->_state.localChangesPending) return;
+		self->_state.localChangesPending = YES;
+		[self->_state save:NULL];
+		[self queue_publish]; // localChangesPending shows once it is saved
+	});
 }
 
 - (void)favoritesDidSave:(NSNotification *)notification
 {
+	[self markLocalChanges];
 	NSUInteger generation = ++_debounceGeneration;
 	__weak SPSyncService *weakSelf = self;
 	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(self.debounceInterval * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
 		SPSyncService *service = weakSelf;
 		if (service && service->_debounceGeneration == generation) [service requestPassManual:NO];
+	});
+}
+
+- (void)queryScriptDidSave:(NSNotification *)notification
+{
+	if (!self.syncQueryScripts) return;
+	[self markLocalChanges];
+	NSUInteger generation = ++_scriptDebounceGeneration;
+	__weak SPSyncService *weakSelf = self;
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(self.scriptDebounceInterval * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+		SPSyncService *service = weakSelf;
+		if (service && service->_scriptDebounceGeneration == generation) [service requestPassManual:NO];
 	});
 }
 
