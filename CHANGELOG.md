@@ -32,6 +32,9 @@ Upgrading from 2.0.7.
 ### Value popover: Export as File…
 - The value popover (a cell's whole text, with Format JSON / XML / HTML) has **Export as File…** at the bottom left. It exports the text as shown, formatted or not, to a UTF-8 file. The export panel's **Format** menu picks JSON, XML, HTML or Plain Text; it starts on the format you last clicked, else on what the text looks like, and the file is named after the column. It only writes the file, never the database, so it is also there for values you can't edit.
 
+### Data grid icons
+- The value popover icon and the foreign key picker icon have swapped: a TEXT or JSON cell's value icon is now the list (☰), and a foreign key cell's picker icon is now the document with a magnifying glass, in the Content and Query grids of MySQL and PostgreSQL.
+
 ## Sequel Plus 2.0.7
 
 Upgrading from 2.0.6.

@@ -166,7 +166,7 @@ static const NSCellImagePosition SPTextValueIconImagePosition = NSImageRight; //
 		[valueButton setImagePosition:SPTextValueIconImagePosition];
 		[valueButton setTitle:@""];
 		[valueButton setBordered:NO];
-		NSImage *image = [NSImage imageWithSystemSymbolName:@"doc.text.magnifyingglass" accessibilityDescription:NSLocalizedString(@"Show the whole value", @"value popover icon: accessibility description")];
+		NSImage *image = [NSImage imageWithSystemSymbolName:@"list.bullet" accessibilityDescription:NSLocalizedString(@"Show the whole value", @"value popover icon: accessibility description")];
 		NSImageSymbolConfiguration *configuration = [NSImageSymbolConfiguration configurationWithPointSize:10 weight:NSFontWeightRegular];
 		image = [image imageWithSymbolConfiguration:configuration] ?: image;
 		[image setTemplate:YES];
@@ -191,7 +191,7 @@ static const NSCellImagePosition SPTextValueIconImagePosition = NSImageRight; //
 		[pickerButton setImagePosition:SPTextValueIconImagePosition];
 		[pickerButton setTitle:@""];
 		[pickerButton setBordered:NO];
-		NSImage *image = [NSImage imageWithSystemSymbolName:@"list.bullet" accessibilityDescription:NSLocalizedString(@"Choose a value", @"foreign key picker icon: accessibility description")];
+		NSImage *image = [NSImage imageWithSystemSymbolName:@"doc.text.magnifyingglass" accessibilityDescription:NSLocalizedString(@"Choose a value", @"foreign key picker icon: accessibility description")];
 		NSImageSymbolConfiguration *configuration = [NSImageSymbolConfiguration configurationWithPointSize:10 weight:NSFontWeightRegular];
 		image = [image imageWithSymbolConfiguration:configuration] ?: image;
 		[image setTemplate:YES];
