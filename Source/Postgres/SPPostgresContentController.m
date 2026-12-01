@@ -108,6 +108,7 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
 	NSMutableIndexSet *pendingEditedColumns; // the pending row's columns given a value (sent with the insert)
 
 	NSArray *filters;               // the applied conditions (AND); empty: no filter
+	NSMutableDictionary *tableStates; // "schema.table" -> its filter rows, applied filter, sort and page, kept when another table is shown
 	NSString *sortColumn;           // nil: primary-key order
 	BOOL sortAscending;
 	NSUInteger currentPage;
@@ -238,6 +239,7 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
 	[tableView release];
 	[scrollView release];
 	[filterRows release];
+	[tableStates release];
 	[addButton release];
 	[removeButton release];
 	[duplicateButton release];
@@ -674,6 +676,11 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
 	if ([tableView currentEditor]) [tableView abortEditing];
 	[self _closeValuePopover];
 
+	// As MySQL's Content view (SPHistoryController's table content states): the table being left keeps its filter, sort
+	// and page for when it is shown again
+	[self _rememberTableState];
+	NSDictionary *savedState = startFilter ? nil : [[[tableStates objectForKey:[self _stateKeyForTable:theTable schema:theSchema]] retain] autorelease];
+
 	[self setTable:theTable];
 	[self setSchema:theSchema];
 
@@ -748,10 +755,63 @@ static void *SPPostgresContentDefaultsContext = &SPPostgresContentDefaultsContex
 		[self setNoticeText:[result objectForKey:@"readOnlyReason"]];
 		[self _showColumns];
 		[self _updateBottomBar];
+		if (savedState) {
+			[self _restoreTableState:savedState description:description];
+			return;
+		}
 		SPPostgresFilter *firstFilter = [[self columnNames] containsObject:[theStartFilter column] ?: @""] ? theStartFilter : nil;
 		if (firstFilter) [self _showFilterInBar:firstFilter];
 		[self _loadWithFilters:firstFilter ? @[firstFilter] : @[] sortColumn:nil ascending:YES page:1 description:description];
 	}];
+}
+
+- (NSString *)_stateKeyForTable:(NSString *)theTable schema:(NSString *)theSchema
+{
+	if (![theTable length] || ![theSchema length]) return nil;
+	return [NSString stringWithFormat:@"%@.%@", SPPostgresQuoteIdentifier(theSchema), SPPostgresQuoteIdentifier(theTable)];
+}
+
+/// Keeps the shown table's filter rows (as typed), applied filter, sort and page, once its rows have loaded; a table
+/// with none of them set is forgotten.
+- (void)_rememberTableState
+{
+	NSString *key = [self _stateKeyForTable:table schema:schema];
+	if (!key || !loaded) return;
+	NSArray *typed = [filterRows typedFilters];
+	if (![typed count] && ![filters count] && !sortColumn && currentPage <= 1) {
+		[tableStates removeObjectForKey:key];
+		return;
+	}
+	if (!tableStates) tableStates = [[NSMutableDictionary alloc] init];
+	NSMutableDictionary *state = [NSMutableDictionary dictionary];
+	[state setObject:typed forKey:@"typed"];
+	[state setObject:[[(filters ?: @[]) copy] autorelease] forKey:@"filters"];
+	if (sortColumn) [state setObject:sortColumn forKey:@"sortColumn"];
+	[state setObject:@(sortAscending) forKey:@"ascending"];
+	[state setObject:@(currentPage) forKey:@"page"];
+	[tableStates setObject:state forKey:key];
+}
+
+/// Shows a remembered state of the table whose columns just came: its filter rows, then its page with its filter and
+/// sort. Filters and a sort on columns the table no longer has are dropped; an applied filter shows the filter bar (its
+/// preference unchanged), as a followed foreign key's does.
+- (void)_restoreTableState:(NSDictionary *)state description:(NSString *)description
+{
+	NSArray *names = [self columnNames];
+	[filterRows setFilters:[state objectForKey:@"typed"] ?: @[]];
+
+	NSMutableArray *applied = [NSMutableArray array];
+	for (SPPostgresFilter *filter in [state objectForKey:@"filters"]) {
+		if ([names containsObject:[filter column] ?: @""]) [applied addObject:filter];
+	}
+	NSString *sort = [state objectForKey:@"sortColumn"];
+	if (sort && ![names containsObject:sort]) sort = nil;
+
+	if ([applied count] && !filterBarVisible) [self _setFilterBarVisible:YES];
+	else [self _layOutFilterArea];
+
+	NSUInteger page = [[state objectForKey:@"page"] unsignedIntegerValue];
+	[self _loadWithFilters:applied sortColumn:sort ascending:[[state objectForKey:@"ascending"] boolValue] page:MAX(1u, page) description:description];
 }
 
 - (void)reload
