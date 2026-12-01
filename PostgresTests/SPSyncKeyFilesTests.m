@@ -286,6 +286,80 @@ static mode_t ModeOf(NSString *path) { struct stat st; return stat(path.fileSyst
 	XCTAssertEqualObjects([self onlyFavoriteOf:a][@"sshKeyLocation"], keyPath);
 }
 
+/// Another device writing a connection payload (as Sequel Plus for Android does), with the fields and keyFile given.
+- (void)otherDeviceWritesConnection:(NSString *)connID change:(void (^)(NSMutableDictionary *payload, NSMutableDictionary *fields, NSMutableDictionary *times))change
+{
+	NSMutableDictionary *payload = [[self serverPayload:connID] mutableCopy];
+	NSMutableDictionary *fields = [payload[@"fields"] mutableCopy];
+	NSMutableDictionary *times = [payload[@"fieldTimes"] mutableCopy] ?: [NSMutableDictionary dictionary];
+	change(payload, fields, times);
+	payload[@"fields"] = fields;
+	payload[@"fieldTimes"] = times;
+	NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:NULL];
+	long long version = [_server.itemsByID[connID][@"version"] longLongValue];
+	[self onBackground:^{
+		SPSyncAPI *api = [[SPSyncAPI alloc] initWithBaseURL:[NSURL URLWithString:@"http://127.0.0.1:8080"] transport:[self->_server transport]];
+		NSError *e = nil;
+		XCTAssertNotNil([api signInWithEmail:@"a@b.c" authKey:@"AK" deviceName:@"Tablet" error:&e], @"%@", e);
+		XCTAssertNotNil([api putItemWithID:connID kind:@"connection" ciphertext:[SPSyncCrypto encryptPayload:json vaultKey:self->_vaultKey itemID:connID kind:@"connection"] ifMatch:version error:&e], @"%@", e);
+	}];
+}
+
+/// An earlier Sequel Plus for Android read a keyed favorite (path left out of its fields) as using the Default Keys and
+/// wrote keyFile null back, the key still on in its fields. That null names no key: this Mac, whose favorite still uses
+/// a readable key file, sends its keyfile item again (the account was stuck at null before).
+- (void)testKeyFileNulledElsewhereWithTheKeyStillOnIsSentAgain
+{
+	[self newAccount];
+	NSString *keyPath = [self writeFile:@"bastion.pem" content:@"BASTION-KEY"];
+	NSDictionary *fav = @{@"id": @1, @"name": @"ssh", @"host": @"h", @"user": @"u", @"type": @2, @"sshHost": @"jump",
+	                      @"sshKeyLocationEnabled": @YES, @"sshKeyLocation": keyPath};
+	SPKeyFilesMac *a = [self macWithSection:@{@"Name": @"Favorites", @"IsExpanded": @YES, @"Children": @[fav]}];
+	a.state.syncPasswords = YES;
+	[self sync:a];
+	NSString *connID = [self liveItemIDsOfKind:@"connection"].firstObject;
+	NSString *keyID = [self liveItemIDsOfKind:@"keyfile"].firstObject;
+	XCTAssertEqualObjects([self serverPayload:connID][@"keyFile"], keyID);
+	XCTAssertNil([self serverPayload:connID][@"fields"][@"sshKeyLocation"], @"the path is per Mac");
+
+	[self otherDeviceWritesConnection:connID change:^(NSMutableDictionary *payload, NSMutableDictionary *fields, NSMutableDictionary *times) {
+		payload[@"keyFile"] = [NSNull null];
+		times[@"keyFile"] = @(self->_clock + 10000000);
+	}];
+	[self sync:a];
+
+	XCTAssertEqualObjects([self serverPayload:connID][@"keyFile"], keyID);
+	XCTAssertEqualObjects([self onlyFavoriteOf:a][@"sshKeyLocation"], keyPath);
+	XCTAssertEqualObjects([self onlyFavoriteOf:a][@"sshKeyLocationEnabled"], @YES);
+	NSUInteger start = _server.requestLog.count;
+	[self sync:a];
+	[self assertNoWritesSince:start];
+}
+
+/// The key turned off elsewhere (Default Keys chosen on a tablet: sshKeyLocationEnabled off, keyFile null) still wins.
+- (void)testKeyTurnedOffElsewhereIsKept
+{
+	[self newAccount];
+	NSString *keyPath = [self writeFile:@"bastion.pem" content:@"BASTION-KEY"];
+	NSDictionary *fav = @{@"id": @1, @"name": @"ssh", @"host": @"h", @"user": @"u", @"type": @2, @"sshHost": @"jump",
+	                      @"sshKeyLocationEnabled": @YES, @"sshKeyLocation": keyPath};
+	SPKeyFilesMac *a = [self macWithSection:@{@"Name": @"Favorites", @"IsExpanded": @YES, @"Children": @[fav]}];
+	a.state.syncPasswords = YES;
+	[self sync:a];
+	NSString *connID = [self liveItemIDsOfKind:@"connection"].firstObject;
+
+	[self otherDeviceWritesConnection:connID change:^(NSMutableDictionary *payload, NSMutableDictionary *fields, NSMutableDictionary *times) {
+		payload[@"keyFile"] = [NSNull null];
+		fields[@"sshKeyLocationEnabled"] = @0;
+		times[@"keyFile"] = @(self->_clock + 10000000);
+		times[@"sshKeyLocationEnabled"] = @(self->_clock + 10000000);
+	}];
+	[self sync:a];
+
+	XCTAssertEqualObjects([self serverPayload:connID][@"keyFile"], [NSNull null]);
+	XCTAssertFalse([[self onlyFavoriteOf:a][@"sshKeyLocationEnabled"] boolValue]);
+}
+
 - (void)testFavoriteWithoutKeyFileItemKeepsItsPathInFields
 {
 	[self newAccount];

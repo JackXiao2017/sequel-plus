@@ -39,6 +39,14 @@ static const NSInteger SPSyncConflictRetries = 3;
 
 static NSArray<NSString *> *SPSyncSecretKeys(void) { return @[@"dbPassword", @"sshPassword", @"keyFile"]; }
 
+/// The fields don't turn the favorite's SSH key off: sshKeyLocationEnabled isn't off and No SSH key isn't on.
+static BOOL SPSyncKeyStillOn(NSDictionary *fields)
+{
+	id enabled = fields[@"sshKeyLocationEnabled"], noKey = fields[@"sshNoKey"];
+	if ([enabled respondsToSelector:@selector(boolValue)] && ![enabled boolValue]) return NO;
+	return !([noKey respondsToSelector:@selector(boolValue)] && [noKey boolValue]);
+}
+
 #pragma mark - JSON-safe values (Ruling E)
 
 /// Favorite values → JSON: NSData → {"$data": b64url}, NSDate → {"$date": ms}.
@@ -795,6 +803,17 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 				                                                       remote:[self fields:SPSyncDict(r.payload[@"fields"]) keyed:keyed seed:seed] remoteTimes:remoteTimes mergedTimes:&fieldTimes];
 				NSDictionary *mergedSecrets = [SPSyncMerge mergeFieldsWithBase:(base ? SPSyncMergeSecretsOf(base, plan.syncPasswords) : nil) local:secrets localTimes:localTimes
 				                                                        remote:SPSyncMergeSecretsOf(r.payload, plan.syncPasswords) remoteTimes:remoteTimes mergedTimes:&secretTimes];
+				// No key file named while the merged fields still have the key on, and this Mac's favorite uses a readable
+				// key file: that null names no key (an earlier Sequel Plus for Android wrote it back for keyed favorites),
+				// so this Mac's keyfile item is sent again. Turning the key off elsewhere turns it off in the fields too.
+				if (plan.syncPasswords && [secrets[@"keyFile"] isKindOfClass:[NSString class]] && ![mergedSecrets[@"keyFile"] isKindOfClass:[NSString class]] && SPSyncKeyStillOn(mergedFields)) {
+					NSMutableDictionary *s = [mergedSecrets mutableCopy];
+					s[@"keyFile"] = secrets[@"keyFile"];
+					mergedSecrets = s;
+					NSMutableDictionary *st = [secretTimes mutableCopy] ?: [NSMutableDictionary dictionary];
+					st[@"keyFile"] = @(now);
+					secretTimes = st;
+				}
 				mergedFields = [self fields:mergedFields without:dropNames];
 				NSMutableDictionary *times = [remoteTimes ?: @{} mutableCopy]; // keeps removal times
 				[times addEntriesFromDictionary:fieldTimes];
