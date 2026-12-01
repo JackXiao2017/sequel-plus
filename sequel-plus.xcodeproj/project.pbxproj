@@ -29,6 +29,7 @@
 		0463A937598F142D91A16DEF /* SPPostgresRowsGrid.m in Sources */ = {isa = PBXBuildFile; fileRef = 1BAFD5337B43A012274F1320 /* SPPostgresRowsGrid.m */; };
 		04C894DB38B9FCD9091B8A7A /* SPSyncCredentials.m in Sources */ = {isa = PBXBuildFile; fileRef = A47FC52D050EC4B9E52EF494 /* SPSyncCredentials.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		05ACCB30F3121089D612D0EB /* SPPostgresCopyTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 066C215977DC6BD382D6D0E2 /* SPPostgresCopyTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		067062375592552D930FB9E2 /* SPSSHKeyMenuTests.m in Sources */ = {isa = PBXBuildFile; fileRef = BE1CB0ECAA212CB201BEEA07 /* SPSSHKeyMenuTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		078D0B232803750E17FBA527 /* SPPostgresTableDataTests.m in Sources */ = {isa = PBXBuildFile; fileRef = AB811C0F7FB7BEFD427161E1 /* SPPostgresTableDataTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		07A6B940C317377846A1CAD3 /* SPPostgresShowAllDatabasesTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 11C9C69A4350720D7A7CAED2 /* SPPostgresShowAllDatabasesTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		0836AC8ADB9FD64E26FB8418 /* SPSyncCryptoKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8F368092A50A9619F96F35 /* SPSyncCryptoKit.swift */; };
@@ -523,6 +524,7 @@
 		7B9FE5AE292C47B849FB6F06 /* SPMySQLTransferController.m in Sources */ = {isa = PBXBuildFile; fileRef = 300B020D719099B1EED69A9E /* SPMySQLTransferController.m */; };
 		7BCAEAF4ACF9ADE26BDBBD65 /* SPValueFormatterTests.m in Sources */ = {isa = PBXBuildFile; fileRef = CB41D0009B42469AD490C1C1 /* SPValueFormatterTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		8085AE71CE1DA8BBF7DC7290 /* SPPostgresTaskRunner.m in Sources */ = {isa = PBXBuildFile; fileRef = 22CBDCC18F264A5246A9595D /* SPPostgresTaskRunner.m */; };
+		814728B6DF44BCA808D945EC /* SPSSHKeyConnectionEditorTests.m in Sources */ = {isa = PBXBuildFile; fileRef = F634F228394FD0730744DDCC /* SPSSHKeyConnectionEditorTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		821C714A6F764C0CBC41533C /* SPPostgresQueryFavoriteManager.m in Sources */ = {isa = PBXBuildFile; fileRef = E4ED2310270D7CF4B302D4FF /* SPPostgresQueryFavoriteManager.m */; };
 		84A1F88FDD7DC897D9472009 /* SPPostgresConstraintSheet.m in Sources */ = {isa = PBXBuildFile; fileRef = AC61CBAC6F075566980B0FD0 /* SPPostgresConstraintSheet.m */; };
 		8529DCDAA5C187C47D83387A /* SPSyncAPI.m in Sources */ = {isa = PBXBuildFile; fileRef = E09ADF48F72E239567A1D62B /* SPSyncAPI.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
@@ -716,6 +718,7 @@
 		E745F3B143B9A45734F5F486 /* SPSyncMergeTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 9CD863C72E06512A68A10E56 /* SPSyncMergeTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		E77E7CD7FDEE86A6ACC789B0 /* SPPostgresSQLImporter.m in Sources */ = {isa = PBXBuildFile; fileRef = 930730D65B086A23B22707DC /* SPPostgresSQLImporter.m */; };
 		E9846BB0FDD908F60FA87269 /* SPSyncStateTests.m in Sources */ = {isa = PBXBuildFile; fileRef = AFA42B7A390E25401B99C6E4 /* SPSyncStateTests.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
+		EAA05F1ACE7A857A5085C2ED /* SPSSHKeyMenu.m in Sources */ = {isa = PBXBuildFile; fileRef = 6433C2FEDCB48E71520F8175 /* SPSSHKeyMenu.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
 		EB2A9CED0A3F5ABBBBC2F1E0 /* SPQueryScriptStore.m in Sources */ = {isa = PBXBuildFile; fileRef = D4A648EE551BCD72AE8BCD4A /* SPQueryScriptStore.m */; };
 		EC182C028927D3F1CD641250 /* SPPostgresErrors.m in Sources */ = {isa = PBXBuildFile; fileRef = C73F328EDE24BC2E9EDE9E12 /* SPPostgresErrors.m */; };
 		ECBFF09AF8B295D0ADD1CFBC /* SPMySQLForeignKeyPickerSource.m in Sources */ = {isa = PBXBuildFile; fileRef = 82CB303C1945D5879325E397 /* SPMySQLForeignKeyPickerSource.m */; };
@@ -1567,6 +1570,7 @@
 		62D5A5212997118F2FB518A2 /* SPPostgresRelationsControllerTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresRelationsControllerTests.m; path = PostgresTests/SPPostgresRelationsControllerTests.m; sourceTree = SOURCE_ROOT; };
 		63AFC63F0D5304855DDE9011 /* SPPostgresQueryControllerTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresQueryControllerTests.m; path = PostgresTests/SPPostgresQueryControllerTests.m; sourceTree = SOURCE_ROOT; };
 		63EA2ABD7B8267160E229244 /* SPPostgresFilterRowsController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresFilterRowsController.m; path = Source/Postgres/SPPostgresFilterRowsController.m; sourceTree = SOURCE_ROOT; };
+		6433C2FEDCB48E71520F8175 /* SPSSHKeyMenu.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPSSHKeyMenu.m; path = Source/SSHKeys/SPSSHKeyMenu.m; sourceTree = SOURCE_ROOT; };
 		662BAA79186E25632D9169F3 /* SPPostgresDumpObject.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresDumpObject.m; path = Source/Postgres/SPPostgresDumpObject.m; sourceTree = SOURCE_ROOT; };
 		6670155C802C5F77F4E46862 /* SPPostgresTableDuplicator.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPPostgresTableDuplicator.h; path = Source/Postgres/SPPostgresTableDuplicator.h; sourceTree = SOURCE_ROOT; };
 		66810C14E81D4FA70D0952E2 /* SPPostgresDumpWriter.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPPostgresDumpWriter.h; path = Source/Postgres/SPPostgresDumpWriter.h; sourceTree = SOURCE_ROOT; };
@@ -1650,6 +1654,7 @@
 		A4350ED2EE0A6B39D41A83F1 /* SPSyncPayloads.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPSyncPayloads.m; path = Source/Sync/SPSyncPayloads.m; sourceTree = SOURCE_ROOT; };
 		A47FC52D050EC4B9E52EF494 /* SPSyncCredentials.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPSyncCredentials.m; path = Source/Sync/SPSyncCredentials.m; sourceTree = SOURCE_ROOT; };
 		A6DC0FED8D7492A6FC7A4D63 /* SPPostgresFavoritesLayout.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPPostgresFavoritesLayout.h; path = Source/Postgres/SPPostgresFavoritesLayout.h; sourceTree = SOURCE_ROOT; };
+		A6EFE4674244AC9A773B798E /* SPSSHKeyMenu.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPSSHKeyMenu.h; path = Source/SSHKeys/SPSSHKeyMenu.h; sourceTree = SOURCE_ROOT; };
 		A94F5998D1A1C967F840E62B /* SPPostgresHelp.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresHelp.m; path = Source/Postgres/SPPostgresHelp.m; sourceTree = SOURCE_ROOT; };
 		A96F2FA42A96EDD64E415246 /* SPPostgresDateTimePickerTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresDateTimePickerTests.m; path = PostgresTests/SPPostgresDateTimePickerTests.m; sourceTree = SOURCE_ROOT; };
 		A97837B84EAF253E012B0654 /* SPPostgresTaskRunnerTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresTaskRunnerTests.m; path = PostgresTests/SPPostgresTaskRunnerTests.m; sourceTree = SOURCE_ROOT; };
@@ -1783,6 +1788,7 @@
 		BD890F192599BBA543712074 /* SPPostgresSidebarInfoPane.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresSidebarInfoPane.m; path = Source/Postgres/SPPostgresSidebarInfoPane.m; sourceTree = SOURCE_ROOT; };
 		BDBF6EE9EB3990D6FFFFDC18 /* SPPostgresStructureController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresStructureController.m; path = Source/Postgres/SPPostgresStructureController.m; sourceTree = SOURCE_ROOT; };
 		BDCC018982ACA39542F6DE87 /* SPPostgresPrivileges.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPPostgresPrivileges.h; path = Source/Postgres/SPPostgresPrivileges.h; sourceTree = SOURCE_ROOT; };
+		BE1CB0ECAA212CB201BEEA07 /* SPSSHKeyMenuTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPSSHKeyMenuTests.m; path = PostgresTests/SPSSHKeyMenuTests.m; sourceTree = SOURCE_ROOT; };
 		BEEBFFAF8A449A0F739FEE08 /* SPSyncService.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPSyncService.h; path = Source/Sync/SPSyncService.h; sourceTree = SOURCE_ROOT; };
 		BFDAEDD2AD81582BAD9AD73B /* SPPostgresConnectionScreenAdapter.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresConnectionScreenAdapter.m; path = Source/Postgres/SPPostgresConnectionScreenAdapter.m; sourceTree = SOURCE_ROOT; };
 		BFE143EC9F04B1A1BAE01ED3 /* SPPostgresSequenceController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresSequenceController.m; path = Source/Postgres/SPPostgresSequenceController.m; sourceTree = SOURCE_ROOT; };
@@ -1883,6 +1889,7 @@
 		F3D6580CD1214D6176975B76 /* SPConnectionSummary.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Source/SPConnectionSummary.h; sourceTree = SOURCE_ROOT; };
 		F3DC37646D530DF709560560 /* SPValueGutterView.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Source/SPValueGutterView.m; sourceTree = SOURCE_ROOT; };
 		F40316F8DB01B80E5FEA60B7 /* SPPostgresSequences.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresSequences.m; path = Source/Postgres/SPPostgresSequences.m; sourceTree = SOURCE_ROOT; };
+		F634F228394FD0730744DDCC /* SPSSHKeyConnectionEditorTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPSSHKeyConnectionEditorTests.m; path = PostgresTests/SPSSHKeyConnectionEditorTests.m; sourceTree = SOURCE_ROOT; };
 		F6A53F75D273DE238C83FF6E /* SPPostgresContentController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresContentController.m; path = Source/Postgres/SPPostgresContentController.m; sourceTree = SOURCE_ROOT; };
 		F6A5C6F8FBB2258B64EF0322 /* SPPostgresBackgroundJob.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = SPPostgresBackgroundJob.m; path = Source/Postgres/SPPostgresBackgroundJob.m; sourceTree = SOURCE_ROOT; };
 		F762ABFD16473A403FB5CB79 /* SPPostgresTestServers.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = SPPostgresTestServers.h; path = PostgresTests/SPPostgresTestServers.h; sourceTree = SOURCE_ROOT; };
@@ -3549,6 +3556,8 @@
 				44E989C24E803E06ACDDC7CD /* SPPostgresProductionWriteTests.m */,
 				E6A88167781657BB7DE95FD1 /* SPSSHDefaultKeysTests.m */,
 				D3BB460F3AE7D5B6A51BE320 /* SPSSHKeysPreferencePaneTests.m */,
+				BE1CB0ECAA212CB201BEEA07 /* SPSSHKeyMenuTests.m */,
+				F634F228394FD0730744DDCC /* SPSSHKeyConnectionEditorTests.m */,
 			);
 			name = PostgresTests;
 			sourceTree = "<group>";
@@ -3600,6 +3609,8 @@
 				595125CC5E521FCBA93520DC /* SPSSHDefaultKeys.m */,
 				96A8F58952B3E8835416B8C9 /* SPSSHKeysPreferencePane.h */,
 				51A381C4723D958972033F0E /* SPSSHKeysPreferencePane.m */,
+				A6EFE4674244AC9A773B798E /* SPSSHKeyMenu.h */,
+				6433C2FEDCB48E71520F8175 /* SPSSHKeyMenu.m */,
 			);
 			name = SSHKeys;
 			sourceTree = "<group>";
@@ -4500,6 +4511,7 @@
 				CC895C6B88D23A3C985F1DD7 /* SPProductionWriteConfirmation.m in Sources */,
 				8EAD068CD4E12216DEFCC405 /* SPSSHDefaultKeys.m in Sources */,
 				A173AD0AD67744C57993F510 /* SPSSHKeysPreferencePane.m in Sources */,
+				EAA05F1ACE7A857A5085C2ED /* SPSSHKeyMenu.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -4630,6 +4642,8 @@
 				26D1B010EA4E1B7CDA10AAAE /* SPPostgresProductionWriteTests.m in Sources */,
 				EDB2E10452BEDC8197ADF681 /* SPSSHDefaultKeysTests.m in Sources */,
 				3EBC25D8A4E5A85CBA541951 /* SPSSHKeysPreferencePaneTests.m in Sources */,
+				067062375592552D930FB9E2 /* SPSSHKeyMenuTests.m in Sources */,
+				814728B6DF44BCA808D945EC /* SPSSHKeyConnectionEditorTests.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

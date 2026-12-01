@@ -12,9 +12,10 @@
 #import "SPSyncPayloads.h"
 #import "SPSyncKeyFiles.h"
 #import "SPSequelPlusMigration.h"
+#import "SPFavoritesController.h"
 
 static const CGFloat SPSSHKeysPaneWidth = 600;
-static const CGFloat SPSSHKeysPaneHeight = 452;
+static const CGFloat SPSSHKeysPaneHeight = 520;
 static NSString * const SPSSHKeychainName = @"SSH";
 
 /// Top-down coordinates.
@@ -26,16 +27,21 @@ static NSString * const SPSSHKeychainName = @"SSH";
 @end
 
 @interface SPSSHKeysPreferencePane ()
-@property (nonatomic, strong, readwrite) NSTableView *keysTable;
-@property (nonatomic, strong, readwrite) NSTableView *favoriteKeysTable;
-@property (nonatomic, strong, readwrite) NSButton *addButton, *removeButton, *moveUpButton, *moveDownButton, *passphraseButton;
+@property (nonatomic, strong, readwrite) NSTableView *defaultKeysTable;
+@property (nonatomic, strong, readwrite) NSTableView *otherKeysTable;
+@property (nonatomic, strong, readwrite) NSButton *addDefaultButton, *removeDefaultButton, *moveUpButton, *moveDownButton, *defaultPassphraseButton;
+@property (nonatomic, strong, readwrite) NSButton *addOtherButton, *removeOtherButton, *makeDefaultButton, *otherPassphraseButton;
 @property (nonatomic, strong, readwrite) NSTextField *sharingLabel;
-@property (nonatomic, copy, readwrite) NSArray<NSDictionary *> *favoriteKeyFiles;
+@property (nonatomic, strong, readwrite) NSTextField *outsideLabel;
+@property (nonatomic, strong, readwrite) NSButton *keysInButton;
+@property (nonatomic, copy, readwrite) NSArray<NSString *> *keyFilesOutsideFolder;
 @end
 
 @implementation SPSSHKeysPreferencePane
 {
-	NSArray<NSString *> *_paths;
+	NSArray<NSString *> *_defaultPaths;
+	NSArray<NSString *> *_otherPaths;
+	NSDictionary<NSString *, NSArray<NSString *> *> *_usedBy; // key path → favorite names
 }
 
 - (instancetype)init
@@ -48,12 +54,39 @@ static NSString * const SPSSHKeychainName = @"SSH";
 	if ((self = [super initWithNibName:nil bundle:nil])) {
 		_defaultKeys = defaultKeys;
 		_keychain = [[SPKeychain alloc] init];
-		_paths = @[];
-		_favoriteKeyFiles = @[];
+		_defaultPaths = @[];
+		_otherPaths = @[];
+		_usedBy = @{};
+		_keyFilesOutsideFolder = @[];
+		_favoritesSectionProvider = ^NSDictionary *{
+			if (SPSequelPlusIsRunningTests()) return nil; // never the owner's favorites
+			return [[SPFavoritesController sharedFavoritesController] favoritesSectionCopy];
+		};
+		_favoritesSectionWriter = ^BOOL(NSDictionary *section, NSDictionary *readSection) {
+			if (SPSequelPlusIsRunningTests()) return NO;
+			SPFavoritesController *favorites = [SPFavoritesController sharedFavoritesController];
+			if (![favorites replaceFavoritesSection:section ifUnchangedSince:readSection]) return NO;
+			[favorites saveFavorites];
+			return YES;
+		};
+		__weak SPSSHKeysPreferencePane *weakSelf = self;
 		_favoritesProvider = ^NSArray *{
-			if (SPSequelPlusIsRunningTests()) return @[]; // never the owner's favorites
-			NSDictionary *section = [[[SPSyncFavoritesControllerStore alloc] init] favoritesSection];
+			SPSSHKeysPreferencePane *me = weakSelf;
+			NSDictionary *section = me.favoritesSectionProvider ? me.favoritesSectionProvider() : nil;
 			return section ? [SPSyncPayloads favoritesByLocalKeyInSection:section].allValues : @[];
+		};
+		_folderChooser = ^NSURL *(NSString *keyPath) {
+			SPSSHKeysPreferencePane *me = weakSelf;
+			NSOpenPanel *panel = [NSOpenPanel openPanel];
+			panel.canChooseFiles = NO;
+			panel.canChooseDirectories = YES;
+			panel.allowsMultipleSelection = NO;
+			NSString *folder = [[keyPath stringByResolvingSymlinksInPath] stringByDeletingLastPathComponent];
+			panel.directoryURL = [NSURL fileURLWithPath:folder isDirectory:YES];
+			panel.message = [NSString stringWithFormat:NSLocalizedString(@"Sequel Plus needs your permission to read the SSH keys in “%@”. Choose that folder to copy them into Sequel Plus.", @"ssh keys pane: choose folder to allow reading keys"), folder.lastPathComponent];
+			panel.prompt = NSLocalizedString(@"Allow", @"ssh keys pane: allow reading the folder");
+			(void)me;
+			return [panel runModal] == NSModalResponseOK ? panel.URL : nil;
 		};
 		_sharingProvider = ^BOOL{
 			if (SPSequelPlusIsRunningTests()) return NO;
@@ -78,19 +111,18 @@ static NSString * const SPSSHKeychainName = @"SSH";
 - (void)dealloc
 {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
-	_keysTable.dataSource = nil;
-	_keysTable.delegate = nil;
-	_favoriteKeysTable.dataSource = nil;
-	_favoriteKeysTable.delegate = nil;
+	for (NSTableView *table in @[_defaultKeysTable ?: [NSNull null], _otherKeysTable ?: [NSNull null]]) {
+		if ([table isKindOfClass:[NSTableView class]]) { table.dataSource = nil; table.delegate = nil; }
+	}
 }
 
 #pragma mark - View
 
-static NSTextField *SPSSHLabel(NSString *text, NSRect frame, BOOL bold)
+static NSTextField *SPSSHLabel(NSString *text, NSRect frame)
 {
 	NSTextField *label = [NSTextField labelWithString:text ?: @""];
 	label.frame = frame;
-	if (bold) label.font = [NSFont boldSystemFontOfSize:[NSFont systemFontSize]];
+	label.font = [NSFont boldSystemFontOfSize:[NSFont systemFontSize]];
 	return label;
 }
 
@@ -105,13 +137,15 @@ static NSTextField *SPSSHNote(NSString *text, NSRect frame)
 	return label;
 }
 
-- (NSTableView *)tableWithColumns:(NSArray<NSArray *> *)columns frame:(NSRect)frame inView:(NSView *)view
+- (NSTableView *)tableWithFrame:(NSRect)frame inView:(NSView *)view
 {
 	NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:frame];
 	scroll.hasVerticalScroller = YES;
 	scroll.borderType = NSBezelBorder;
 	NSTableView *table = [[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, frame.size.width, frame.size.height)];
-	for (NSArray *column in columns) {
+	for (NSArray *column in @[@[@"name", NSLocalizedString(@"Name", @"ssh keys pane: name column"), @170],
+	                          @[@"usedBy", NSLocalizedString(@"Used by", @"ssh keys pane: used by column"), @270],
+	                          @[@"status", NSLocalizedString(@"Status", @"ssh keys pane: status column"), @90]]) {
 		NSTableColumn *tableColumn = [[NSTableColumn alloc] initWithIdentifier:column[0]];
 		tableColumn.title = column[1];
 		tableColumn.width = [column[2] doubleValue];
@@ -120,6 +154,7 @@ static NSTextField *SPSSHNote(NSString *text, NSRect frame)
 	}
 	table.usesAlternatingRowBackgroundColors = YES;
 	table.allowsEmptySelection = YES;
+	table.allowsMultipleSelection = NO;
 	table.dataSource = self;
 	table.delegate = self;
 	scroll.documentView = table;
@@ -138,37 +173,47 @@ static NSTextField *SPSSHNote(NSString *text, NSRect frame)
 - (void)loadView
 {
 	SPSSHKeysPaneView *view = [[SPSSHKeysPaneView alloc] initWithFrame:NSMakeRect(0, 0, SPSSHKeysPaneWidth, SPSSHKeysPaneHeight)];
-	const CGFloat left = 20, right = SPSSHKeysPaneWidth - 20, width = right - left;
+	const CGFloat left = 20, right = SPSSHKeysPaneWidth - 20, width = right - left, h = 32;
+	NSString *passphrase = NSLocalizedString(@"Passphrase…", @"ssh keys pane: passphrase button");
+	NSString *passphraseTip = NSLocalizedString(@"Saves the key's passphrase in the Keychain, so connecting doesn't ask for it.", @"ssh keys pane: passphrase tooltip");
 
-	[view addSubview:SPSSHLabel(NSLocalizedString(@"Default Keys", @"ssh keys pane: default keys title"), NSMakeRect(left, 18, width, 17), YES)];
-	[view addSubview:SPSSHNote(NSLocalizedString(@"Tried in this order for SSH connections that don't have their own key file, then ssh's own keys in ~/.ssh and the ssh-agent.", @"ssh keys pane: default keys description"), NSMakeRect(left, 38, width, 30))];
+	// Default Keys
+	[view addSubview:SPSSHLabel(NSLocalizedString(@"Default Keys", @"ssh keys pane: default keys title"), NSMakeRect(left, 16, width, 17))];
+	[view addSubview:SPSSHNote(NSLocalizedString(@"Tried in this order for SSH connections set to Default Keys, then ssh's own keys and the ssh-agent.", @"ssh keys pane: default keys description"), NSMakeRect(left, 35, width, 16))];
+	self.defaultKeysTable = [self tableWithFrame:NSMakeRect(left, 56, width, 104) inView:view];
+	CGFloat y = 165;
+	self.addDefaultButton = [self button:NSLocalizedString(@"Add…", @"ssh keys pane: add button") action:@selector(addDefaultKeys:) frame:NSMakeRect(left - 6, y, 84, h) inView:view];
+	self.removeDefaultButton = [self button:NSLocalizedString(@"Remove", @"ssh keys pane: remove button") action:@selector(removeDefaultKey:) frame:NSMakeRect(left + 78, y, 90, h) inView:view];
+	self.moveUpButton = [self button:NSLocalizedString(@"Move Up", @"ssh keys pane: move up button") action:@selector(moveKeyUp:) frame:NSMakeRect(left + 168, y, 100, h) inView:view];
+	self.moveDownButton = [self button:NSLocalizedString(@"Move Down", @"ssh keys pane: move down button") action:@selector(moveKeyDown:) frame:NSMakeRect(left + 268, y, 110, h) inView:view];
+	self.defaultPassphraseButton = [self button:passphrase action:@selector(editPassphrase:) frame:NSMakeRect(right - 124, y, 130, h) inView:view];
+	self.defaultPassphraseButton.toolTip = passphraseTip;
 
-	self.keysTable = [self tableWithColumns:@[@[@"name", NSLocalizedString(@"Key", @"ssh keys pane: key column"), @150],
-	                                          @[@"path", NSLocalizedString(@"Location", @"ssh keys pane: location column"), @270],
-	                                          @[@"status", NSLocalizedString(@"Status", @"ssh keys pane: status column"), @110]]
-	                                  frame:NSMakeRect(left, 72, width, 132) inView:view];
-	self.keysTable.allowsMultipleSelection = NO;
-
-	CGFloat y = 210, h = 32;
-	self.addButton = [self button:NSLocalizedString(@"Add…", @"ssh keys pane: add button") action:@selector(addKeys:) frame:NSMakeRect(left - 6, y, 90, h) inView:view];
-	self.removeButton = [self button:NSLocalizedString(@"Remove", @"ssh keys pane: remove button") action:@selector(removeKey:) frame:NSMakeRect(left + 84, y, 90, h) inView:view];
-	self.moveUpButton = [self button:NSLocalizedString(@"Move Up", @"ssh keys pane: move up button") action:@selector(moveKeyUp:) frame:NSMakeRect(left + 184, y, 100, h) inView:view];
-	self.moveDownButton = [self button:NSLocalizedString(@"Move Down", @"ssh keys pane: move down button") action:@selector(moveKeyDown:) frame:NSMakeRect(left + 284, y, 110, h) inView:view];
-	self.passphraseButton = [self button:NSLocalizedString(@"Passphrase…", @"ssh keys pane: passphrase button") action:@selector(editPassphrase:) frame:NSMakeRect(right - 124, y, 130, h) inView:view];
-	self.passphraseButton.toolTip = NSLocalizedString(@"Saves the key's passphrase in the Keychain, so connecting doesn't ask for it.", @"ssh keys pane: passphrase tooltip");
-
-	self.sharingLabel = SPSSHNote(@"", NSMakeRect(left, 248, width, 30));
-	[view addSubview:self.sharingLabel];
-
-	NSBox *separator = [[NSBox alloc] initWithFrame:NSMakeRect(left, 286, width, 1)];
+	NSBox *separator = [[NSBox alloc] initWithFrame:NSMakeRect(left, 206, width, 1)];
 	separator.boxType = NSBoxSeparator;
 	[view addSubview:separator];
 
-	[view addSubview:SPSSHLabel(NSLocalizedString(@"Key Files Your Favorites Use", @"ssh keys pane: favorites' key files title"), NSMakeRect(left, 298, width, 17), YES)];
-	self.favoriteKeysTable = [self tableWithColumns:@[@[@"favorites", NSLocalizedString(@"Favorites", @"ssh keys pane: favorites column"), @170],
-	                                                  @[@"path", NSLocalizedString(@"Key File", @"ssh keys pane: key file column"), @270],
-	                                                  @[@"status", NSLocalizedString(@"Status", @"ssh keys pane: status column"), @90]]
-	                                          frame:NSMakeRect(left, 320, width, 112) inView:view];
+	// Other Keys
+	[view addSubview:SPSSHLabel(NSLocalizedString(@"Other Keys", @"ssh keys pane: other keys title"), NSMakeRect(left, 218, width, 17))];
+	[view addSubview:SPSSHNote(NSLocalizedString(@"Keys a connection can choose in its SSH Key menu; not tried by default.", @"ssh keys pane: other keys description"), NSMakeRect(left, 237, width, 16))];
+	self.otherKeysTable = [self tableWithFrame:NSMakeRect(left, 258, width, 104) inView:view];
+	y = 367;
+	self.addOtherButton = [self button:NSLocalizedString(@"Add…", @"ssh keys pane: add button") action:@selector(addOtherKeys:) frame:NSMakeRect(left - 6, y, 84, h) inView:view];
+	self.removeOtherButton = [self button:NSLocalizedString(@"Remove", @"ssh keys pane: remove button") action:@selector(removeOtherKey:) frame:NSMakeRect(left + 78, y, 90, h) inView:view];
+	self.makeDefaultButton = [self button:NSLocalizedString(@"Make Default", @"ssh keys pane: make default button") action:@selector(makeDefault:) frame:NSMakeRect(left + 168, y, 120, h) inView:view];
+	self.otherPassphraseButton = [self button:passphrase action:@selector(editPassphrase:) frame:NSMakeRect(right - 124, y, 130, h) inView:view];
+	self.otherPassphraseButton.toolTip = passphraseTip;
+
+	// Keys the favorites use from outside the folder
+	CGFloat copyW = 140;
+	self.outsideLabel = SPSSHNote(@"", NSMakeRect(left, 410, width - copyW - 12, 44));
+	self.outsideLabel.textColor = [NSColor labelColor];
+	[view addSubview:self.outsideLabel];
+	self.keysInButton = [self button:NSLocalizedString(@"Copy Keys In…", @"ssh keys pane: copy the favorites' keys in") action:@selector(copyKeysIn:) frame:NSMakeRect(right - copyW + 6, 410, copyW, h) inView:view];
+	self.keysInButton.toolTip = NSLocalizedString(@"Copies these keys into Sequel Plus's folder and sets the favorites to use the copies.", @"ssh keys pane: copy keys in tooltip");
+
+	self.sharingLabel = SPSSHNote(@"", NSMakeRect(left, 462, width, 44));
+	[view addSubview:self.sharingLabel];
 
 	self.view = view;
 	[self reload];
@@ -201,71 +246,96 @@ static NSTextField *SPSSHNote(NSString *text, NSRect frame)
 	if (self.isViewLoaded) [self reload];
 }
 
+static NSString *SPSSHStandard(NSString *path) { return [[path stringByExpandingTildeInPath] stringByStandardizingPath]; }
+
 - (void)reload
 {
 	(void)self.view;
-	NSString *selected = [self selectedPath];
-	_paths = self.defaultKeys.paths;
-	[self.keysTable reloadData];
-	NSUInteger row = selected ? [_paths indexOfObject:selected] : NSNotFound;
-	if (row != NSNotFound) [self.keysTable selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
-	else [self.keysTable deselectAll:nil];
+	NSString *selectedDefault = [self selectedPathIn:self.defaultKeysTable], *selectedOther = [self selectedPathIn:self.otherKeysTable];
 
-	// The favorites' key files, one row per file
-	NSMutableDictionary<NSString *, NSMutableArray *> *namesByPath = [NSMutableDictionary dictionary];
+	NSMutableDictionary<NSString *, NSMutableArray *> *usedBy = [NSMutableDictionary dictionary];
 	for (NSDictionary *favorite in (self.favoritesProvider ? self.favoritesProvider() : @[])) {
 		NSString *path = [SPSyncKeyFiles keyPathForFavorite:favorite];
 		if (!path) continue;
 		NSString *name = [favorite[@"name"] isKindOfClass:[NSString class]] ? favorite[@"name"] : @"";
-		if (!namesByPath[path]) namesByPath[path] = [NSMutableArray array];
-		if (name.length) [namesByPath[path] addObject:name];
+		NSString *key = SPSSHStandard(path);
+		if (!usedBy[key]) usedBy[key] = [NSMutableArray array];
+		if (name.length) [usedBy[key] addObject:name];
 	}
-	NSMutableArray *files = [NSMutableArray array];
-	for (NSString *path in namesByPath) {
-		NSArray *names = [namesByPath[path] sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
-		[files addObject:@{@"path": path, @"favorites": [names componentsJoinedByString:@", "],
-		                   @"found": @([[NSFileManager defaultManager] fileExistsAtPath:path])}];
+	NSMutableDictionary *sorted = [NSMutableDictionary dictionary];
+	for (NSString *path in usedBy) sorted[path] = [usedBy[path] sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+	_usedBy = sorted;
+
+	_defaultPaths = self.defaultKeys.paths;
+	_otherPaths = [self.defaultKeys otherKeyPaths];
+	[self.defaultKeysTable reloadData];
+	[self.otherKeysTable reloadData];
+	[self select:selectedDefault in:self.defaultKeysTable];
+	[self select:selectedOther in:self.otherKeysTable];
+
+	NSDictionary *section = self.favoritesSectionProvider ? self.favoritesSectionProvider() : nil;
+	self.keyFilesOutsideFolder = [self.defaultKeys favoriteKeyFilesOutsideFolderInSection:section];
+	NSUInteger outside = self.keyFilesOutsideFolder.count;
+	self.outsideLabel.hidden = self.keysInButton.hidden = (outside == 0);
+	if (outside) {
+		NSArray *names = [self.keyFilesOutsideFolder valueForKey:@"lastPathComponent"];
+		NSString *shown = names.count > 6 ? [[[names subarrayWithRange:NSMakeRange(0, 6)] componentsJoinedByString:@", "] stringByAppendingString:@", …"] : [names componentsJoinedByString:@", "];
+		self.outsideLabel.stringValue = [NSString stringWithFormat:(outside == 1
+			? NSLocalizedString(@"1 key your favorites use isn't in Sequel Plus's folder yet: %@.", @"ssh keys pane: one favorite key outside the folder")
+			: NSLocalizedString(@"%2$lu keys your favorites use aren't in Sequel Plus's folder yet: %1$@.", @"ssh keys pane: favorite keys outside the folder")), shown, (unsigned long)outside];
 	}
-	[files sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-		NSComparisonResult byName = [[a[@"path"] lastPathComponent] localizedStandardCompare:[b[@"path"] lastPathComponent]];
-		return byName != NSOrderedSame ? byName : [a[@"path"] compare:b[@"path"]];
-	}];
-	self.favoriteKeyFiles = files;
-	[self.favoriteKeysTable reloadData];
 
 	BOOL sharing = self.sharingProvider ? self.sharingProvider() : NO;
 	self.sharingLabel.stringValue = sharing
-		? NSLocalizedString(@"Shared with your other Macs and Sequel Plus for Android: adding, removing or reordering a key here does it on all of them.", @"ssh keys pane: list is shared")
-		: NSLocalizedString(@"Only on this Mac. With Settings ▸ Sync set to Favorites and passwords, this list is shared with your other Macs and Sequel Plus for Android.", @"ssh keys pane: list is not shared");
+		? NSLocalizedString(@"The keys are kept in Sequel Plus's own folder. The Default Keys are shared with your other Macs and Sequel Plus for Android: adding, removing or reordering one here does it on all of them.", @"ssh keys pane: list is shared")
+		: NSLocalizedString(@"The keys are kept in Sequel Plus's own folder. With Settings ▸ Sync set to Favorites and passwords, the Default Keys are shared with your other Macs and Sequel Plus for Android.", @"ssh keys pane: list is not shared");
 	[self updateButtons];
 }
 
-- (NSString *)selectedPath
+- (NSArray<NSString *> *)pathsOf:(NSTableView *)table
 {
-	NSInteger row = self.keysTable.selectedRow;
-	return (row >= 0 && (NSUInteger)row < _paths.count) ? _paths[(NSUInteger)row] : nil;
+	return table == self.defaultKeysTable ? _defaultPaths : _otherPaths;
+}
+
+- (NSString *)selectedPathIn:(NSTableView *)table
+{
+	NSArray *paths = [self pathsOf:table];
+	NSInteger row = table.selectedRow;
+	return (row >= 0 && (NSUInteger)row < paths.count) ? paths[(NSUInteger)row] : nil;
+}
+
+- (void)select:(NSString *)path in:(NSTableView *)table
+{
+	NSUInteger row = path ? [[self pathsOf:table] indexOfObject:path] : NSNotFound;
+	if (row != NSNotFound) [table selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+	else [table deselectAll:nil];
 }
 
 - (void)updateButtons
 {
-	NSInteger row = self.keysTable.selectedRow;
-	BOOL selected = row >= 0 && (NSUInteger)row < _paths.count;
-	self.removeButton.enabled = selected;
-	self.passphraseButton.enabled = selected;
+	NSInteger row = self.defaultKeysTable.selectedRow;
+	BOOL selected = [self selectedPathIn:self.defaultKeysTable] != nil;
+	self.removeDefaultButton.enabled = selected;
+	self.defaultPassphraseButton.enabled = selected;
 	self.moveUpButton.enabled = selected && row > 0;
-	self.moveDownButton.enabled = selected && (NSUInteger)row + 1 < _paths.count;
+	self.moveDownButton.enabled = selected && (NSUInteger)row + 1 < _defaultPaths.count;
+
+	BOOL otherSelected = [self selectedPathIn:self.otherKeysTable] != nil;
+	self.removeOtherButton.enabled = otherSelected;
+	self.makeDefaultButton.enabled = otherSelected;
+	self.otherPassphraseButton.enabled = otherSelected;
 }
 
-static NSString *SPSSHDisplayPath(NSString *path)
+- (NSArray<NSString *> *)favoriteNamesUsingKeyAtPath:(NSString *)path
 {
-	return [path stringByAbbreviatingWithTildeInPath];
+	return _usedBy[SPSSHStandard(path)] ?: @[];
 }
 
 #pragma mark - NSTableViewDataSource / Delegate
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView
 {
-	return (NSInteger)(tableView == self.keysTable ? _paths.count : self.favoriteKeyFiles.count);
+	return (NSInteger)[self pathsOf:tableView].count;
 }
 
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)tableColumn row:(NSInteger)row
@@ -274,75 +344,77 @@ static NSString *SPSSHDisplayPath(NSString *path)
 	if (!cell) {
 		cell = [NSTextField labelWithString:@""];
 		cell.identifier = @"SPSSHKeysCell";
-		cell.lineBreakMode = NSLineBreakByTruncatingMiddle;
+		cell.lineBreakMode = NSLineBreakByTruncatingTail;
 	}
 	cell.textColor = [NSColor labelColor];
+	NSString *path = [self pathsOf:tableView][(NSUInteger)row];
 	NSString *column = tableColumn.identifier;
-
-	if (tableView == self.keysTable) {
-		NSString *path = _paths[(NSUInteger)row];
-		BOOL found = [[NSFileManager defaultManager] fileExistsAtPath:path];
-		if ([column isEqualToString:@"name"]) cell.stringValue = path.lastPathComponent;
-		else if ([column isEqualToString:@"path"]) cell.stringValue = SPSSHDisplayPath(path.stringByDeletingLastPathComponent);
-		else if (!found) {
-			cell.stringValue = NSLocalizedString(@"Missing", @"ssh keys pane: key file not found");
-			cell.textColor = [NSColor systemRedColor];
-		} else {
-			cell.stringValue = [self.keychain passwordExistsForName:SPSSHKeychainName account:path] ? NSLocalizedString(@"Passphrase saved", @"ssh keys pane: passphrase saved") : @"";
-		}
+	if ([column isEqualToString:@"name"]) {
+		cell.stringValue = path.lastPathComponent;
+	} else if ([column isEqualToString:@"usedBy"]) {
+		NSArray *names = [self favoriteNamesUsingKeyAtPath:path];
+		cell.stringValue = names.count ? [names componentsJoinedByString:@", "] : @"—";
+		cell.textColor = names.count ? [NSColor labelColor] : [NSColor secondaryLabelColor];
+	} else if (![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+		cell.stringValue = NSLocalizedString(@"Missing", @"ssh keys pane: key file not found");
+		cell.textColor = [NSColor systemRedColor];
 	} else {
-		NSDictionary *file = self.favoriteKeyFiles[(NSUInteger)row];
-		if ([column isEqualToString:@"favorites"]) cell.stringValue = file[@"favorites"];
-		else if ([column isEqualToString:@"path"]) cell.stringValue = SPSSHDisplayPath(file[@"path"]);
-		else if (![file[@"found"] boolValue]) {
-			cell.stringValue = NSLocalizedString(@"Missing", @"ssh keys pane: key file not found");
-			cell.textColor = [NSColor systemRedColor];
-		} else cell.stringValue = @"";
+		cell.stringValue = [self.keychain passwordExistsForName:SPSSHKeychainName account:path] ? NSLocalizedString(@"Passphrase saved", @"ssh keys pane: passphrase saved") : @"";
 	}
-	cell.toolTip = (tableView == self.keysTable) ? _paths[(NSUInteger)row] : self.favoriteKeyFiles[(NSUInteger)row][@"path"];
+	cell.toolTip = path.lastPathComponent;
 	return cell;
 }
 
 - (void)tableViewSelectionDidChange:(NSNotification *)notification
 {
-	if (notification.object == self.keysTable) [self updateButtons];
+	// One key selected at a time, in either section
+	NSTableView *table = notification.object;
+	NSTableView *other = table == self.defaultKeysTable ? self.otherKeysTable : self.defaultKeysTable;
+	if (table.selectedRow >= 0 && other.selectedRow >= 0) [other deselectAll:nil];
+	[self updateButtons];
 }
 
 #pragma mark - Actions
 
-- (IBAction)addKeys:(id)sender
+- (void)chooseFilesAsDefault:(BOOL)asDefault
 {
 	NSOpenPanel *panel = [NSOpenPanel openPanel];
 	panel.canChooseFiles = YES;
 	panel.canChooseDirectories = NO;
 	panel.allowsMultipleSelection = YES;
 	panel.showsHiddenFiles = YES;
-	panel.message = NSLocalizedString(@"Choose the private key files to add to the Default Keys.", @"ssh keys pane: add panel message");
+	panel.message = asDefault
+		? NSLocalizedString(@"Choose private key files to add to the Default Keys. Sequel Plus keeps a copy of each.", @"ssh keys pane: add default panel message")
+		: NSLocalizedString(@"Choose private key files to add to the Other Keys. Sequel Plus keeps a copy of each.", @"ssh keys pane: add other panel message");
 	panel.prompt = NSLocalizedString(@"Add", @"ssh keys pane: add panel button");
-	panel.directoryURL = [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@".ssh"] isDirectory:YES];
+	panel.directoryURL = [NSURL fileURLWithPath:self.defaultKeys.sshDirectory isDirectory:YES];
 	void (^handler)(NSModalResponse) = ^(NSModalResponse response) {
 		if (response != NSModalResponseOK) return;
 		NSMutableArray *paths = [NSMutableArray array];
 		for (NSURL *url in panel.URLs) if (url.path) [paths addObject:url.path];
-		[self addKeyFilesAtPaths:paths];
+		[self addKeyFilesAtPaths:paths asDefault:asDefault];
 	};
 	if (self.view.window) [panel beginSheetModalForWindow:self.view.window completionHandler:handler];
 	else handler([panel runModal]);
 }
 
-- (void)addKeyFilesAtPaths:(NSArray<NSString *> *)paths
+- (IBAction)addDefaultKeys:(id)sender { [self chooseFilesAsDefault:YES]; }
+- (IBAction)addOtherKeys:(id)sender { [self chooseFilesAsDefault:NO]; }
+
+- (void)addKeyFilesAtPaths:(NSArray<NSString *> *)paths asDefault:(BOOL)asDefault
 {
 	NSMutableArray<NSString *> *refused = [NSMutableArray array];
 	NSString *last = nil;
 	for (NSString *path in paths) {
-		if (![SPSSHDefaultKeys isPrivateKeyFileAtPath:path]) { [refused addObject:path.lastPathComponent]; continue; }
-		[self.defaultKeys addPath:path];
-		last = [path stringByExpandingTildeInPath];
+		NSString *copy = [self.defaultKeys importKeyFileAtPath:path error:NULL];
+		if (!copy) { [refused addObject:path.lastPathComponent]; continue; }
+		if (asDefault) [self.defaultKeys addPath:copy];
+		last = copy;
 	}
 	[self reload];
-	NSUInteger row = last ? [_paths indexOfObject:last] : NSNotFound;
-	if (row != NSNotFound) {
-		[self.keysTable selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+	if (last) {
+		NSTableView *table = [_defaultPaths containsObject:last] ? self.defaultKeysTable : self.otherKeysTable;
+		[self select:last in:table];
 		[self updateButtons];
 	}
 	if (refused.count) {
@@ -355,24 +427,52 @@ static NSString *SPSSHDisplayPath(NSString *path)
 	}
 }
 
-- (IBAction)removeKey:(id)sender
+- (IBAction)removeDefaultKey:(id)sender
 {
-	NSString *path = [self selectedPath];
+	NSString *path = [self selectedPathIn:self.defaultKeysTable];
 	if (!path) return;
-	NSInteger row = self.keysTable.selectedRow;
-	[self.defaultKeys removePath:path];
+	NSInteger row = self.defaultKeysTable.selectedRow;
+	// Still used by a favorite (or a file outside the folder): it stays, as an Other Key
+	if ([self favoriteNamesUsingKeyAtPath:path].count || ![self.defaultKeys isManagedPath:path]) [self.defaultKeys removePath:path];
+	else [self.defaultKeys deleteKeyAtPath:path];
 	[self reload];
-	if (_paths.count) {
-		[self.keysTable selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)MIN(row, (NSInteger)_paths.count - 1)] byExtendingSelection:NO];
+	if (_defaultPaths.count) {
+		[self.defaultKeysTable selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)MIN(row, (NSInteger)_defaultPaths.count - 1)] byExtendingSelection:NO];
 		[self updateButtons];
 	}
 }
 
+- (IBAction)removeOtherKey:(id)sender
+{
+	NSString *path = [self selectedPathIn:self.otherKeysTable];
+	if (!path) return;
+	NSArray *names = [self favoriteNamesUsingKeyAtPath:path];
+	if (names.count) {
+		NSAlert *alert = [[NSAlert alloc] init];
+		alert.messageText = [NSString stringWithFormat:NSLocalizedString(@"“%@” is in use.", @"ssh keys pane: key in use title"), path.lastPathComponent];
+		alert.informativeText = [NSString stringWithFormat:NSLocalizedString(@"These favorites use it: %@. Choose another SSH key for them first.", @"ssh keys pane: key in use message"), [names componentsJoinedByString:@", "]];
+		[self presentAlert:alert then:nil];
+		return;
+	}
+	[self.defaultKeys deleteKeyAtPath:path];
+	[self reload];
+}
+
+- (IBAction)makeDefault:(id)sender
+{
+	NSString *path = [self selectedPathIn:self.otherKeysTable];
+	if (!path) return;
+	[self.defaultKeys addPath:path];
+	[self reload];
+	[self select:path in:self.defaultKeysTable];
+	[self updateButtons];
+}
+
 - (void)moveSelectedBy:(NSInteger)delta
 {
-	NSString *path = [self selectedPath];
-	NSInteger row = self.keysTable.selectedRow;
-	if (!path || row + delta < 0 || row + delta >= (NSInteger)_paths.count) return;
+	NSString *path = [self selectedPathIn:self.defaultKeysTable];
+	NSInteger row = self.defaultKeysTable.selectedRow;
+	if (!path || row + delta < 0 || row + delta >= (NSInteger)_defaultPaths.count) return;
 	[self.defaultKeys movePath:path toIndex:(NSUInteger)(row + delta)];
 	[self reload]; // keeps the moved key selected
 }
@@ -382,7 +482,8 @@ static NSString *SPSSHDisplayPath(NSString *path)
 
 - (IBAction)editPassphrase:(id)sender
 {
-	NSString *path = [self selectedPath];
+	NSString *path = (sender == self.otherPassphraseButton) ? [self selectedPathIn:self.otherKeysTable] : [self selectedPathIn:self.defaultKeysTable];
+	if (!path) path = [self selectedPathIn:self.defaultKeysTable] ?: [self selectedPathIn:self.otherKeysTable];
 	if (!path) return;
 	BOOL saved = [self.keychain passwordExistsForName:SPSSHKeychainName account:path];
 
@@ -405,14 +506,44 @@ static NSString *SPSSHDisplayPath(NSString *path)
 - (void)setPassphrase:(NSString *)passphrase forKeyAtPath:(NSString *)path
 {
 	NSString *expanded = [path stringByExpandingTildeInPath];
-	if (passphrase.length) {
-		[self.keychain deletePasswordForName:SPSSHKeychainName account:expanded];
-		[self.keychain addPassword:passphrase forName:SPSSHKeychainName account:expanded];
-	} else {
-		[self.keychain deletePasswordForName:SPSSHKeychainName account:expanded];
-	}
+	[self.keychain deletePasswordForName:SPSSHKeychainName account:expanded];
+	if (passphrase.length) [self.keychain addPassword:passphrase forName:SPSSHKeychainName account:expanded];
 	if ([self.defaultKeys.paths containsObject:expanded]) [self.defaultKeys noteKeysChanged];
-	[self.keysTable reloadData];
+	[self.defaultKeysTable reloadData];
+	[self.otherKeysTable reloadData];
+}
+
+/// Converts the favorites' keys from outside the folder; returns the ones that couldn't be read.
+- (NSArray<NSString *> *)_copyFavoriteKeysIn
+{
+	NSDictionary *section = self.favoritesSectionProvider ? self.favoritesSectionProvider() : nil;
+	NSArray *notCopied = nil;
+	NSDictionary *converted = [self.defaultKeys convertFavoritesSection:section keychain:self.keychain notCopied:&notCopied];
+	if (converted && self.favoritesSectionWriter) self.favoritesSectionWriter(converted, section);
+	[self reload];
+	return notCopied ?: @[];
+}
+
+- (IBAction)copyKeysIn:(id)sender
+{
+	NSArray<NSString *> *notCopied = [self _copyFavoriteKeysIn];
+	// A key that can't be read: its folder chosen gives Sequel Plus access (iCloud Drive), then again, folder by folder
+	NSMutableSet *asked = [NSMutableSet set];
+	while (notCopied.count && self.folderChooser) {
+		NSString *key = nil;
+		for (NSString *path in notCopied) {
+			NSString *folder = [[path stringByResolvingSymlinksInPath] stringByDeletingLastPathComponent];
+			if (![asked containsObject:folder]) { key = path; [asked addObject:folder]; break; }
+		}
+		if (!key || !self.folderChooser(key)) break;
+		notCopied = [self _copyFavoriteKeysIn];
+	}
+	if (notCopied.count) {
+		NSAlert *alert = [[NSAlert alloc] init];
+		alert.messageText = NSLocalizedString(@"Some keys couldn't be copied.", @"ssh keys pane: keys not copied title");
+		alert.informativeText = [NSString stringWithFormat:NSLocalizedString(@"Sequel Plus couldn't read %@. Those favorites keep using the files where they are.", @"ssh keys pane: keys not copied message"), [[notCopied valueForKey:@"lastPathComponent"] componentsJoinedByString:@", "]];
+		[self presentAlert:alert then:nil];
+	}
 }
 
 - (void)presentAlert:(NSAlert *)alert then:(void (^)(NSModalResponse response))then

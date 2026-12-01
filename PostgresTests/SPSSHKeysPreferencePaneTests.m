@@ -4,6 +4,7 @@
 //
 
 #import <XCTest/XCTest.h>
+#import <sys/stat.h>
 #import "../Source/SSHKeys/SPSSHDefaultKeys.h"
 #import "../Source/SSHKeys/SPSSHKeysPreferencePane.h"
 #import "SPKeychain.h"
@@ -46,11 +47,12 @@
 {
 	NSString *_suite;
 	NSUserDefaults *_defaults;
-	NSString *_dir;
+	NSString *_dir, *_folder;
 	SPSSHPaneFakeKeychain *_fake;
 	SPSSHDefaultKeys *_keys;
 	SPSSHKeysPreferencePane *_pane;
 	NSMutableArray<NSAlert *> *_alerts;
+	NSArray *_favorites;
 }
 
 - (void)setUp
@@ -58,13 +60,16 @@
 	_suite = [@"SPSSHKeysPreferencePaneTests-" stringByAppendingString:[[NSUUID UUID] UUIDString]];
 	_defaults = [[NSUserDefaults alloc] initWithSuiteName:_suite];
 	_dir = [NSTemporaryDirectory() stringByAppendingPathComponent:_suite];
+	_folder = [_dir stringByAppendingPathComponent:@"SSH Keys"];
 	[[NSFileManager defaultManager] createDirectoryAtPath:_dir withIntermediateDirectories:YES attributes:nil error:NULL];
 	_fake = [[SPSSHPaneFakeKeychain alloc] init];
 	[SPKeychain setBackend:_fake];
-	_keys = [[SPSSHDefaultKeys alloc] initWithDefaults:_defaults sshDirectory:_dir];
+	_keys = [[SPSSHDefaultKeys alloc] initWithDefaults:_defaults sshDirectory:_dir keysDirectory:_folder];
 	_pane = [[SPSSHKeysPreferencePane alloc] initWithDefaultKeys:_keys];
 	_pane.keychain = [[SPKeychain alloc] init];
-	_pane.favoritesProvider = ^NSArray *{ return @[]; };
+	_favorites = @[];
+	__weak SPSSHKeysPreferencePaneTests *weakSelf = self;
+	_pane.favoritesProvider = ^NSArray *{ SPSSHKeysPreferencePaneTests *me = weakSelf; return me ? me->_favorites : @[]; };
 	_pane.sharingProvider = ^BOOL{ return NO; };
 	_alerts = [NSMutableArray array];
 	NSMutableArray *alerts = _alerts;
@@ -82,50 +87,82 @@
 - (NSString *)key:(NSString *)name
 {
 	NSString *path = [_dir stringByAppendingPathComponent:name];
-	[@"-----BEGIN OPENSSH PRIVATE KEY-----\nx\n-----END OPENSSH PRIVATE KEY-----\n" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	[[NSString stringWithFormat:@"-----BEGIN OPENSSH PRIVATE KEY-----\n%@\n-----END OPENSSH PRIVATE KEY-----\n", name] writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 	return path;
 }
 
-- (void)select:(NSInteger)row
+- (NSString *)inFolder:(NSString *)name { return [_folder stringByAppendingPathComponent:name]; }
+
+- (void)select:(NSInteger)row in:(NSTableView *)table
 {
-	[_pane.keysTable selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+	[table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
 }
 
-- (void)testAddRemoveAndReorder
+- (void)testAddCopiesIntoTheFolderInEitherSection
 {
-	XCTAssertEqual(_pane.keysTable.numberOfRows, 0);
-	XCTAssertFalse(_pane.removeButton.enabled);
-	NSString *a = [self key:@"id_a"], *b = [self key:@"id_b"];
+	NSString *a = [self key:@"id_a"], *b = [self key:@"id_b"], *c = [self key:@"id_c"];
 	NSString *pub = [_dir stringByAppendingPathComponent:@"id_a.pub"];
 	[@"ssh-ed25519 AAAA me" writeToFile:pub atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 
-	[_pane addKeyFilesAtPaths:@[a, pub, b]];
-	XCTAssertEqualObjects(_keys.paths, (@[a, b]));
-	XCTAssertEqual(_pane.keysTable.numberOfRows, 2);
+	[_pane addKeyFilesAtPaths:@[a, pub, b] asDefault:YES];
+	XCTAssertEqualObjects(_keys.paths, (@[[self inFolder:@"id_a"], [self inFolder:@"id_b"]]), @"copies, not the files chosen");
+	XCTAssertEqual(_pane.defaultKeysTable.numberOfRows, 2);
 	XCTAssertEqual(_alerts.count, 1u, @"the .pub file is refused");
-	XCTAssertTrue([_alerts.firstObject.messageText containsString:@"id_a.pub"]);
-	XCTAssertEqual(_pane.keysTable.selectedRow, 1, @"the last added is selected");
-	XCTAssertTrue(_pane.moveUpButton.enabled);
-	XCTAssertFalse(_pane.moveDownButton.enabled);
+	XCTAssertEqual(_pane.defaultKeysTable.selectedRow, 1, @"the last added is selected");
 
+	[_pane addKeyFilesAtPaths:@[c] asDefault:NO];
+	XCTAssertEqualObjects([_keys otherKeyPaths], @[[self inFolder:@"id_c"]]);
+	XCTAssertEqual(_pane.otherKeysTable.numberOfRows, 1);
+	XCTAssertEqual(_pane.otherKeysTable.selectedRow, 0);
+	XCTAssertEqual(_pane.defaultKeysTable.selectedRow, -1, @"one key selected at a time");
+	XCTAssertTrue(_pane.makeDefaultButton.enabled);
+	XCTAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:c], @"the original stays");
+}
+
+- (void)testReorderMakeDefaultAndRemove
+{
+	[_pane addKeyFilesAtPaths:@[[self key:@"id_a"], [self key:@"id_b"]] asDefault:YES];
+	[_pane addKeyFilesAtPaths:@[[self key:@"id_c"]] asDefault:NO];
+	NSString *a = [self inFolder:@"id_a"], *b = [self inFolder:@"id_b"], *c = [self inFolder:@"id_c"];
+
+	[self select:1 in:_pane.defaultKeysTable];
 	[_pane moveKeyUp:nil];
 	XCTAssertEqualObjects(_keys.paths, (@[b, a]));
-	XCTAssertEqual(_pane.keysTable.selectedRow, 0, @"the moved key stays selected");
-	XCTAssertFalse(_pane.moveUpButton.enabled);
-	[_pane moveKeyDown:nil];
-	XCTAssertEqualObjects(_keys.paths, (@[a, b]));
+	XCTAssertEqual(_pane.defaultKeysTable.selectedRow, 0);
 
-	[self select:0];
-	[_pane removeKey:nil];
-	XCTAssertEqualObjects(_keys.paths, (@[b]));
-	XCTAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:a], @"the file stays");
+	[self select:0 in:_pane.otherKeysTable];
+	[_pane makeDefault:nil];
+	XCTAssertEqualObjects(_keys.paths, (@[b, a, c]));
+	XCTAssertEqual(_pane.otherKeysTable.numberOfRows, 0);
+
+	// Removing a Default Key a favorite uses keeps it, as an Other Key; one nobody uses is deleted
+	_favorites = @[@{@"name": @"Prod", @"sshKeyLocationEnabled": @YES, @"sshKeyLocation": a}];
+	[_pane reload];
+	XCTAssertEqualObjects([_pane favoriteNamesUsingKeyAtPath:a], @[@"Prod"]);
+	[self select:1 in:_pane.defaultKeysTable];
+	[_pane removeDefaultKey:nil];
+	XCTAssertEqualObjects(_keys.paths, (@[b, c]));
+	XCTAssertEqualObjects([_keys otherKeyPaths], @[a]);
+	[self select:0 in:_pane.defaultKeysTable];
+	[_pane removeDefaultKey:nil];
+	XCTAssertFalse([[NSFileManager defaultManager] fileExistsAtPath:b]);
+
+	// An Other Key in use isn't removed (the alert names the favorites); unused, it's deleted
+	[self select:0 in:_pane.otherKeysTable];
+	[_pane removeOtherKey:nil];
+	XCTAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:a]);
+	XCTAssertTrue([_alerts.lastObject.informativeText containsString:@"Prod"]);
+	_favorites = @[];
+	[_pane reload];
+	[self select:0 in:_pane.otherKeysTable];
+	[_pane removeOtherKey:nil];
+	XCTAssertFalse([[NSFileManager defaultManager] fileExistsAtPath:a]);
 }
 
 - (void)testPassphraseIsSavedInTheKeychainAndSyncs
 {
-	NSString *a = [self key:@"id_a"];
-	[_keys addPath:a];
-	[_pane reload];
+	[_pane addKeyFilesAtPaths:@[[self key:@"id_a"]] asDefault:YES];
+	NSString *a = [self inFolder:@"id_a"];
 	XCTestExpectation *posted = [self expectationForNotification:SPSSHDefaultKeysDidChangeNotification object:_keys handler:nil];
 	[_pane setPassphrase:@"secret" forKeyAtPath:a];
 	[self waitForExpectations:@[posted] timeout:5];
@@ -134,23 +171,39 @@
 	XCTAssertNil(_fake.items[[@"SSH\n" stringByAppendingString:a]]);
 }
 
-- (void)testFavoritesKeyFilesAndSharingNote
+- (void)testCopyKeysInAsksForTheFolderOfAKeyItCantRead
 {
-	NSString *a = [self key:@"id_work"];
-	NSString *gone = [_dir stringByAppendingPathComponent:@"id_gone"];
-	_pane.favoritesProvider = ^NSArray *{
-		return @[@{@"name": @"Prod", @"sshKeyLocationEnabled": @YES, @"sshKeyLocation": a},
-		         @{@"name": @"Analytics", @"engine": @"postgresql", @"sshKeyPath": a},
-		         @{@"name": @"Old", @"sshKeyLocationEnabled": @YES, @"sshKeyLocation": gone},
-		         @{@"name": @"No key", @"sshKeyLocationEnabled": @NO, @"sshKeyLocation": a}];
+	NSString *pem = [self key:@"server.pem"];
+	__block NSDictionary *section = @{@"Name": @"Favorites", @"Children": @[
+		@{@"id": @1, @"name": @"Web", @"type": @2, @"sshKeyLocationEnabled": @1, @"sshKeyLocation": pem}]};
+	_pane.favoritesSectionProvider = ^NSDictionary *{ return section; };
+	_pane.favoritesSectionWriter = ^BOOL(NSDictionary *newSection, NSDictionary *readSection) { section = newSection; return YES; };
+	_pane.favoritesProvider = ^NSArray *{ return section[@"Children"]; };
+	__block NSUInteger asked = 0;
+	_pane.folderChooser = ^NSURL *(NSString *keyPath) {
+		asked++;
+		chmod(pem.fileSystemRepresentation, 0600); // choosing the folder lets Sequel Plus read it
+		return [NSURL fileURLWithPath:[keyPath stringByDeletingLastPathComponent]];
 	};
+	[_pane reload];
+	XCTAssertFalse(_pane.keysInButton.hidden);
+	XCTAssertTrue([_pane.outsideLabel.stringValue containsString:@"server.pem"]);
+
+	chmod(pem.fileSystemRepresentation, 0000);
+	[_pane copyKeysIn:nil];
+	XCTAssertEqual(asked, 1u);
+	XCTAssertEqualObjects(section[@"Children"][0][@"sshKeyLocation"], [self inFolder:@"server.pem"]);
+	XCTAssertEqualObjects([_keys otherKeyPaths], @[[self inFolder:@"server.pem"]]);
+	XCTAssertTrue(_pane.keysInButton.hidden, @"nothing left outside");
+	XCTAssertEqual(_alerts.count, 0u);
+	XCTAssertEqualObjects([_pane favoriteNamesUsingKeyAtPath:[self inFolder:@"server.pem"]], @[@"Web"]);
+}
+
+- (void)testSharingNote
+{
 	_pane.sharingProvider = ^BOOL{ return YES; };
 	[_pane reload];
-	XCTAssertEqual(_pane.favoriteKeysTable.numberOfRows, 2);
-	XCTAssertEqualObjects([_pane.favoriteKeyFiles valueForKey:@"path"], (@[gone, a]));
-	XCTAssertEqualObjects(_pane.favoriteKeyFiles[1][@"favorites"], @"Analytics, Prod");
-	XCTAssertEqualObjects(_pane.favoriteKeyFiles[0][@"found"], @NO);
-	XCTAssertTrue([_pane.sharingLabel.stringValue hasPrefix:@"Shared with your other Macs"]);
+	XCTAssertTrue([_pane.sharingLabel.stringValue containsString:@"shared with your other Macs"]);
 }
 
 @end

@@ -63,6 +63,8 @@
 	NSSplitView *databaseConnectionView;
 #endif
 	NSOpenPanel *keySelectionPanel;
+	NSPopUpButton *sshKeyPopUp;          // the SSH Key row (built in code, under SSH Password)
+	NSInteger sshNoKey;
 	NSUserDefaults *prefs;
 
 	BOOL cancellingConnection;
@@ -222,6 +224,8 @@
 @property (readwrite, retain) NSString *sshPassword;
 @property (readwrite, assign) NSInteger sshKeyLocationEnabled;
 @property (readwrite, retain) NSString *sshKeyLocation;
+/// No SSH key (a password only); saved as sshNoKey = 1.
+@property (readwrite, assign) NSInteger sshNoKey;
 @property (readwrite, retain) NSString *sshPort;
 @property (readwrite, copy, nonatomic) NSString *connectionKeychainID;
 @property (readwrite, retain) NSString *connectionKeychainItemName;
@@ -254,6 +258,8 @@
 // Interface interaction
 - (void)nodeDoubleClicked:(id)sender;
 - (IBAction)chooseKeyLocation:(id)sender;
+/// The SSH Key pop-up (SPSSHKeyMenu: Default Keys, No SSH key, the keys of Settings ▸ SSH Keys by name, Manage SSH Keys…).
+- (IBAction)sshKeyPopUpChanged:(id)sender;
 - (IBAction)showHelp:(id)sender;
 - (IBAction)updateSSLInterface:(id)sender;
 - (IBAction)updateKeyLocationFileVisibility:(id)sender;

@@ -171,6 +171,11 @@ static unsigned short getRandomPort();
 	return YES;
 }
 
+- (void)setUsesNoKey:(BOOL)noKey
+{
+	usesNoKey = noKey;
+}
+
 /*
  * Sets the keychain name to use to retrieve the password.  This is the recommended and
  * secure way of supplying a password to the SSH tunnel.
@@ -374,10 +379,14 @@ static unsigned short getRandomPort();
 		// Allow three password prompts
 		TA(@"-o",@"NumberOfPasswordPrompts=3");
 
-		// The favorite's identity file; without one, the Default Keys (Settings ▸ SSH Keys) in order, then ssh's own
-		// ~/.ssh keys (ssh stops trying those once any -i is given)
-		for (NSString *identityFile in [[SPSSHDefaultKeys sharedKeys] identityFilesForKeyFile:identityFilePath]) {
-			TA(@"-i", identityFile);
+		// No SSH key: a password only. Otherwise the favorite's identity file; without one, the Default Keys (Settings ▸
+		// SSH Keys) in order, then ssh's own ~/.ssh keys (ssh stops trying those once any -i is given)
+		if (usesNoKey) {
+			TA(@"-o", @"PubkeyAuthentication=no");
+		} else {
+			for (NSString *identityFile in [[SPSSHDefaultKeys sharedKeys] identityFilesForKeyFile:identityFilePath]) {
+				TA(@"-i", identityFile);
+			}
 		}
 
 		// If keepalive is set in the preferences, use the same value for the SSH tunnel

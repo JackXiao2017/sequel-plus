@@ -52,6 +52,7 @@
 	NSString *keychainAccount;
 	NSString *requestedPassphrase;
 	NSString *identityFilePath;
+	BOOL usesNoKey;
 	NSMutableArray *debugMessages;
 	NSLock *debugMessagesLock;
 	NSInteger sshPort;
@@ -89,6 +90,8 @@
 - (BOOL)setPasswordKeychainName:(NSString *)theName account:(NSString *)theAccount;
 - (BOOL)setPassword:(NSString *)thePassword;
 - (BOOL)setKeyFilePath:(NSString *)thePath;
+/// No SSH key: ssh uses no key (none of its own, the Default Keys or the ssh-agent's), so a password only.
+- (void)setUsesNoKey:(BOOL)noKey;
 - (SPMySQLConnectionProxyState)state;
 - (NSString *)lastError;
 - (NSString *)debugMessages;

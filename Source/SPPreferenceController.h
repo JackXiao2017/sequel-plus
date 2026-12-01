@@ -84,6 +84,9 @@
 @property (readonly) SPSyncPreferencePane          *syncPreferencePane;
 @property (readonly) SPSSHKeysPreferencePane       *sshKeysPreferencePane;
 
+/// Shows the Settings window on the pane with that identifier (SPPreferenceToolbar…).
+- (void)showPaneWithIdentifier:(NSString *)identifier;
+
 /**
  * @property fontChangeTarget Indicates which font was changed. See SPPreferenceFontChangeTarget for values.
  */

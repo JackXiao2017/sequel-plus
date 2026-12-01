@@ -610,7 +610,9 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	_appStore.readsSecrets = _routerInstalled;
 
 	_engine = [[SPSyncEngine alloc] initWithAPI:api state:state vaultKey:vaultKey localStore:_appStore backups:_backups delegate:self];
-	_engine.keyFiles = [[SPSyncKeyFiles alloc] initWithKeysDirectory:[_directory URLByAppendingPathComponent:@"Keys" isDirectory:YES]];
+	// Keys from other devices go to Settings ▸ SSH Keys' folder (Data/SSH Keys) when there is one
+	NSString *keysDirectory = self.defaultKeys.keysDirectory;
+	_engine.keyFiles = [[SPSyncKeyFiles alloc] initWithKeysDirectory:(keysDirectory ? [NSURL fileURLWithPath:keysDirectory isDirectory:YES] : [_directory URLByAppendingPathComponent:@"Keys" isDirectory:YES])];
 	if (self.clock) _engine.clock = self.clock;
 
 	// "Favorites and passwords" (or passwords not yet written back): the app's lookups go to the store right away

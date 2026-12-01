@@ -532,6 +532,7 @@ extern NSString *SPFavoriteSSHHostKey;
 extern NSString *SPFavoriteSSHPortKey;
 extern NSString *SPFavoriteSSHUserKey;
 extern NSString *SPFavoriteSSHKeyLocationEnabledKey;
+extern NSString *SPFavoriteSSHNoKeyKey;
 extern NSString *SPFavoriteSSHKeyLocationKey;
 extern NSString *SPFavoriteUseSSLKey;
 extern NSString *SPFavoriteSSLKeyFileLocationEnabledKey;

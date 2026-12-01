@@ -36,6 +36,8 @@ __attribute__((visibility("default")))
 @property (nonatomic, copy) NSString *sshUser;
 @property (nonatomic, assign) NSUInteger sshPort;
 @property (nonatomic, copy) NSString *sshKeyPath;
+/// No SSH key (a password only): saved as "sshNoKey" = 1 (only when on), synced with Sequel Plus for Android.
+@property (nonatomic, assign) BOOL sshNoKey;
 
 - (NSDictionary *)dictionaryRepresentation;
 + (instancetype)favoriteWithDictionary:(NSDictionary *)dictionary;

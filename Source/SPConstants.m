@@ -317,6 +317,7 @@ NSString *SPFavoriteSSHHostKey                           = @"sshHost";
 NSString *SPFavoriteSSHPortKey                           = @"sshPort";
 NSString *SPFavoriteSSHUserKey                           = @"sshUser";
 NSString *SPFavoriteSSHKeyLocationEnabledKey             = @"sshKeyLocationEnabled";
+NSString *SPFavoriteSSHNoKeyKey                   = @"sshNoKey";
 NSString *SPFavoriteSSHKeyLocationKey                    = @"sshKeyLocation";
 NSString *SPFavoriteUseSSLKey                            = @"useSSL";
 NSString *SPFavoriteSSLKeyFileLocationEnabledKey         = @"sslKeyFileLocationEnabled";

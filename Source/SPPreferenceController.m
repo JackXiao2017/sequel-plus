@@ -94,6 +94,17 @@ static const CGFloat SPPreferencesWindowWidth = 860;
 #pragma mark -
 #pragma mark Toolbar item IBAction methods
 
+- (void)showPaneWithIdentifier:(NSString *)identifier
+{
+	[self showWindow:self];
+	for (NSToolbarItem *item in [[[self window] toolbar] items]) {
+		if ([[item itemIdentifier] isEqualToString:identifier]) {
+			[self displayPreferencePane:item];
+			break;
+		}
+	}
+}
+
 - (IBAction)displayPreferencePane:(id)sender
 {	
 	SPPreferencePane <SPPreferencePaneProtocol> *preferencePane = nil;

@@ -40,6 +40,8 @@ typedef NS_ENUM(NSInteger, SPConnectionEngine) {
 @property (readwrite, retain) NSString *sshPassword;
 @property (readwrite, assign) NSInteger sshKeyLocationEnabled;
 @property (readwrite, retain) NSString *sshKeyLocation;
+/// No SSH key (a password only).
+@property (readwrite, assign) NSInteger sshNoKey;
 @property (readwrite, retain) NSString *sshPort;
 
 /**

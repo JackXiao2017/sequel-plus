@@ -28,6 +28,8 @@
 //
 //  More info at <https://github.com/sequelpro/sequelpro>
 
+#import "SPSSHKeyMenu.h"
+#import "SPSSHDefaultKeys.h"
 #import "SPConnectionController.h"
 #import "SPDatabaseDocument.h"
 #ifndef SP_CODA /* headers */
@@ -190,6 +192,7 @@ static const NSInteger SPFavoritesFolderMenuItemTag = 7311;
 @synthesize sshPassword;
 @synthesize sshKeyLocationEnabled;
 @synthesize sshKeyLocation;
+@synthesize sshNoKey;
 @synthesize sshPort;
 @synthesize useCompression;
 
@@ -869,6 +872,7 @@ static const NSInteger SPFavoritesFolderMenuItemTag = 7311;
 	[self setSshUser:([fav objectForKey:SPFavoriteSSHUserKey] ? [fav objectForKey:SPFavoriteSSHUserKey] : @"")];
 	[self setSshKeyLocationEnabled:([fav objectForKey:SPFavoriteSSHKeyLocationEnabledKey] ? [[fav objectForKey:SPFavoriteSSHKeyLocationEnabledKey] intValue] : NSOffState)];
 	[self setSshKeyLocation:([fav objectForKey:SPFavoriteSSHKeyLocationKey] ? [fav objectForKey:SPFavoriteSSHKeyLocationKey] : @"")];
+	[self setSshNoKey:([[fav objectForKey:SPFavoriteSSHNoKeyKey] boolValue] ? NSOnState : NSOffState)];
 	[self setSshPort:([fav objectForKey:SPFavoriteSSHPortKey] ? [fav objectForKey:SPFavoriteSSHPortKey] : @"")];
 
 	// Trigger an interface update
@@ -1354,6 +1358,10 @@ static const NSInteger SPFavoritesFolderMenuItemTag = 7311;
  */
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
 {
+	// The SSH Key pop-up follows the choice (a favorite loaded, or the Postgres adapter filling the form)
+	if (object == self && ([keyPath isEqualToString:SPFavoriteSSHKeyLocationEnabledKey] || [keyPath isEqualToString:SPFavoriteSSHKeyLocationKey] || [keyPath isEqualToString:SPFavoriteSSHNoKeyKey])) {
+		[self _refreshSSHKeyPopUp];
+	}
 }
 
 #pragma mark -
@@ -1490,6 +1498,8 @@ static const NSInteger SPFavoritesFolderMenuItemTag = 7311;
 	_setOrRemoveKey(SPFavoriteSSHPortKey, [self sshPort]);
 	[theFavorite setObject:[NSNumber numberWithInteger:[self sshKeyLocationEnabled]] forKey:SPFavoriteSSHKeyLocationEnabledKey];
 	_setOrRemoveKey(SPFavoriteSSHKeyLocationKey, [self sshKeyLocation]);
+	if ([self sshNoKey] != NSOffState) [theFavorite setObject:@1 forKey:SPFavoriteSSHNoKeyKey];
+	else [theFavorite removeObjectForKey:SPFavoriteSSHNoKeyKey];
 	
 
 	/*
@@ -2391,7 +2401,9 @@ static NSComparisonResult _compareFavoritesUsingKey(id favorite1, id favorite2, 
 	}
 
 	// Set the public key path if appropriate
-	if (sshKeyLocationEnabled && sshKeyLocation) {
+	if (sshNoKey != NSOffState) {
+		[sshTunnel setUsesNoKey:YES];
+	} else if (sshKeyLocationEnabled && sshKeyLocation) {
 		[sshTunnel setKeyFilePath:sshKeyLocation];
 	}
 
@@ -3609,8 +3621,135 @@ static const CGFloat SPProductionOptionRowHeight = 26;
 	[nibLoader release];
 
 	[self _addProductionOptionToForms];
+	[self _setUpSSHKeyRow];
 
 #endif
+}
+
+/// Height of the SSH Key row added under SSH Password.
+static const CGFloat SPSSHKeyRowHeight = 34;
+
+/**
+ * The SSH form: SSH Password always shows, and an SSH Key row under it has a pop-up of the keys by name (SPSSHKeyMenu),
+ * as Sequel Plus for Android's: Default Keys, No SSH key, the Default Keys and Other Keys of Settings ▸ SSH Keys,
+ * Manage SSH Keys…. The xib's key button and key path field (which swapped with SSH Password) go. The form grows at
+ * the bottom; the rows from SSH Password up keep their place from the top, the rows below and the form's siblings
+ * below (the SSL details) move down, as for the Production row.
+ */
+- (void)_setUpSSHKeyRow
+{
+	NSView *container = [sshSSHKeyButton superview];
+	NSView *tabItemView = [container superview];
+	if (sshKeyPopUp || !container || !tabItemView) return;
+
+	// The SSH Password field (bound to sshPassword; the sshPasswordField outlet is the form's database password)
+	NSTextField *sshPasswordInput = nil;
+	for (NSView *view in [container subviews]) {
+		if ([view isKindOfClass:[NSSecureTextField class]] && [[[view infoForBinding:NSValueBinding] objectForKey:NSObservedKeyPathKey] isEqualToString:@"sshPassword"]) sshPasswordInput = (NSTextField *)view;
+	}
+	if (!sshPasswordInput) return;
+
+	// The views of the password row: the key path field and both labels swap by bindings on sshKeyLocationEnabled
+	NSRect passwordFrame = [sshPasswordInput frame];
+	NSTextField *passwordLabel = nil;
+	for (NSView *view in [container subviews]) {
+		if (view == sshPasswordInput || view == sshSSHKeyButton || fabs(NSMidY([view frame]) - NSMidY(passwordFrame)) > 6) continue;
+		NSDictionary *hidden = [view infoForBinding:NSHiddenBinding];
+		if (![[hidden objectForKey:NSObservedKeyPathKey] isEqualToString:SPFavoriteSSHKeyLocationEnabledKey]) continue;
+		[view unbind:NSHiddenBinding];
+		BOOL negated = [NSNegateBooleanTransformerName isEqual:[[hidden objectForKey:NSOptionsKey] objectForKey:NSValueTransformerNameBindingOption]];
+		if (negated) { [view setHidden:YES]; continue; } // the key path field and its "SSH Key:" label
+		passwordLabel = (NSTextField *)view;
+		[view setHidden:NO];
+	}
+	[sshPasswordInput unbind:NSHiddenBinding];
+	[sshPasswordInput setHidden:NO];
+	[sshSSHKeyButton unbind:NSValueBinding];
+	[sshSSHKeyButton setHidden:YES];
+	passwordFrame.size.width = NSMaxX([sshSSHKeyButton frame]) - 1 - NSMinX(passwordFrame);
+	[sshPasswordInput setFrame:passwordFrame];
+
+	NSMutableArray *above = [NSMutableArray array];
+	for (NSView *view in [container subviews]) {
+		if (NSMinY([view frame]) >= NSMinY(passwordFrame) - 4) [above addObject:view];
+	}
+	NSMutableArray *below = [NSMutableArray array];
+	for (NSView *sibling in [tabItemView subviews]) {
+		if (sibling != container && NSMaxY([sibling frame]) <= NSMinY([container frame]) + 1) [below addObject:sibling];
+	}
+	BOOL autoresizes = [container autoresizesSubviews];
+	[container setAutoresizesSubviews:NO];
+	NSRect frame = [container frame];
+	frame.origin.y -= SPSSHKeyRowHeight;
+	frame.size.height += SPSSHKeyRowHeight;
+	[container setFrame:frame];
+	[container setAutoresizesSubviews:autoresizes];
+	for (NSView *view in above) [view setFrameOrigin:NSMakePoint(NSMinX([view frame]), NSMinY([view frame]) + SPSSHKeyRowHeight)];
+	for (NSView *view in below) [view setFrameOrigin:NSMakePoint(NSMinX([view frame]), NSMinY([view frame]) - SPSSHKeyRowHeight)];
+
+	// The new row, where SSH Password was
+	NSTextField *label = [NSTextField labelWithString:NSLocalizedString(@"SSH Key:", @"connection editor: ssh key label")];
+	[label setAlignment:NSTextAlignmentRight];
+	NSRect labelFrame = passwordLabel ? [passwordLabel frame] : NSMakeRect(7, NSMinY(passwordFrame) + 2, 98, 17);
+	labelFrame.origin.y -= SPSSHKeyRowHeight;
+	[label setFrame:labelFrame];
+	[container addSubview:label];
+
+	sshKeyPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(NSMinX(passwordFrame) - 3, NSMinY(passwordFrame) - 2, NSWidth(passwordFrame) + 6, 26) pullsDown:NO];
+	[sshKeyPopUp setTarget:self];
+	[sshKeyPopUp setAction:@selector(sshKeyPopUpChanged:)];
+	[sshKeyPopUp setToolTip:NSLocalizedString(@"The SSH key this connection uses. Keys are added in Settings ▸ SSH Keys.", @"connection editor: ssh key pop-up tooltip")];
+	[container addSubview:sshKeyPopUp];
+
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_refreshSSHKeyPopUp) name:NSPopUpButtonWillPopUpNotification object:sshKeyPopUp];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_refreshSSHKeyPopUp) name:SPSSHDefaultKeysDidChangeNotification object:nil];
+	[self _refreshSSHKeyPopUp];
+}
+
+/// The pop-up's keys and its selection, from sshNoKey, sshKeyLocationEnabled and sshKeyLocation.
+- (void)_refreshSSHKeyPopUp
+{
+	if (!sshKeyPopUp) return;
+	SPSSHDefaultKeys *keys = [SPSSHDefaultKeys sharedKeys];
+	NSString *selected = (sshKeyLocationEnabled && [sshKeyLocation length]) ? sshKeyLocation : nil;
+	NSMenu *menu = [SPSSHKeyMenu menuWithDefaultKeys:[keys paths] otherKeys:[keys otherKeyPaths] selectedKeyPath:selected
+	                                          noKey:(sshNoKey != NSOffState) target:self action:@selector(sshKeyPopUpChanged:)];
+	[sshKeyPopUp setMenu:menu];
+	NSMenuItem *item = [SPSSHKeyMenu itemInMenu:menu forSelectedKeyPath:selected noKey:(sshNoKey != NSOffState)];
+	if (item) [sshKeyPopUp selectItem:item];
+}
+
+- (IBAction)sshKeyPopUpChanged:(id)sender
+{
+	NSMenuItem *item = [sender isKindOfClass:[NSMenuItem class]] ? sender : [sshKeyPopUp selectedItem];
+	switch ([item tag]) {
+		case SPSSHKeyMenuDefaultKeys:
+			if (sshNoKey == NSOffState && sshKeyLocationEnabled == NSOffState) return;
+			[self setSshNoKey:NSOffState];
+			[self setSshKeyLocationEnabled:NSOffState];
+			break;
+		case SPSSHKeyMenuNoKey:
+			if (sshNoKey != NSOffState) return;
+			[self setSshNoKey:NSOnState];
+			[self setSshKeyLocationEnabled:NSOffState];
+			break;
+		case SPSSHKeyMenuKeyFile: {
+			NSString *path = [item representedObject];
+			if (![path length] || (sshNoKey == NSOffState && sshKeyLocationEnabled && [[[sshKeyLocation stringByExpandingTildeInPath] stringByStandardizingPath] isEqualToString:path])) return;
+			[self setSshNoKey:NSOffState];
+			[self setSshKeyLocation:path];
+			[self setSshKeyLocationEnabled:NSOnState];
+			break;
+		}
+		case SPSSHKeyMenuManageKeys:
+			[self _refreshSSHKeyPopUp]; // the choice stays
+			[[(SPAppController *)[NSApp delegate] preferenceController] showPaneWithIdentifier:SPPreferenceToolbarSSHKeys];
+			return;
+		default:
+			return;
+	}
+	[self _refreshSSHKeyPopUp];
+	[self _startEditingConnection];
 }
 
 /**
@@ -3701,6 +3840,11 @@ static const CGFloat SPProductionOptionRowHeight = 26;
 
 	[self addObserver:self
 	       forKeyPath:SPFavoriteSSHKeyLocationKey
+	          options:(NSKeyValueObservingOptionOld | NSKeyValueObservingOptionNew)
+	          context:NULL];
+
+	[self addObserver:self
+	       forKeyPath:SPFavoriteSSHNoKeyKey
 	          options:(NSKeyValueObservingOptionOld | NSKeyValueObservingOptionNew)
 	          context:NULL];
 
@@ -4177,6 +4321,7 @@ static const CGFloat SPFavoritesFilterBarHeight = 28;
 	SPClear(visibleFavoriteNodes);
 #endif
 	if (newMySQLFavoriteNode) SPClear(newMySQLFavoriteNode);
+	SPClear(sshKeyPopUp);
 
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 	[NSObject cancelPreviousPerformRequestsWithTarget:self];
@@ -4197,6 +4342,7 @@ static const CGFloat SPFavoritesFilterBarHeight = 28;
 	[self removeObserver:self forKeyPath:SPFavoriteSSHPortKey];
 	[self removeObserver:self forKeyPath:SPFavoriteSSHKeyLocationEnabledKey];
 	[self removeObserver:self forKeyPath:SPFavoriteSSHKeyLocationKey];
+	[self removeObserver:self forKeyPath:SPFavoriteSSHNoKeyKey];
 	[self removeObserver:self forKeyPath:SPFavoriteSSLKeyFileLocationEnabledKey];
 	[self removeObserver:self forKeyPath:SPFavoriteSSLKeyFileLocationKey];
 	[self removeObserver:self forKeyPath:SPFavoriteSSLCertificateFileLocationEnabledKey];

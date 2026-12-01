@@ -4,7 +4,7 @@
 
 @synthesize favoriteID, name, colorIndex, production, type, host, port, user, database, socketPath;
 @synthesize useSSL, showAllDatabases, sslCACertPath, sslCertPath, sslKeyPath;
-@synthesize sshHost, sshUser, sshPort, sshKeyPath;
+@synthesize sshHost, sshUser, sshPort, sshKeyPath, sshNoKey;
 
 - (instancetype)init
 {
@@ -58,6 +58,7 @@
 	copy.sshUser = sshUser;
 	copy.sshPort = sshPort;
 	copy.sshKeyPath = sshKeyPath;
+	copy.sshNoKey = sshNoKey;
 	return copy;
 }
 
@@ -88,6 +89,7 @@
 	put(@"sshUser", sshUser);
 	put(@"sshPort", @(sshPort));
 	put(@"sshKeyPath", sshKeyPath);
+	if (sshNoKey) put(@"sshNoKey", @1);
 	return d;
 }
 
@@ -125,6 +127,7 @@
 	f.sshUser = str(@"sshUser");
 	f.sshPort = [num(@"sshPort") unsignedIntegerValue];
 	f.sshKeyPath = str(@"sshKeyPath");
+	f.sshNoKey = [num(@"sshNoKey") boolValue];
 	return f;
 }
 
