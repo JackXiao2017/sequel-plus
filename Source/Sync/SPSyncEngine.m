@@ -166,6 +166,10 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *favoriteForLocalKey;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *keyIDByPath; // key file path → keyfile item id
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *keyPathsStripped; // see SPSyncState.keyPathsStripped
+@property (nonatomic, copy) NSArray<NSString *> *defaultKeyPathsAsRead;  // the Default Keys list as read (nil: not taking part)
+@property (nonatomic, strong) NSMutableArray<NSString *> *defaultKeyPaths; // the list to write back
+@property (nonatomic, strong) NSMutableArray<NSString *> *defaultKeyIDs;   // its items, for state.defaultKeyItemIDs
+@property (nonatomic, strong) NSMutableSet<NSString *> *defaultKeyRemovals; // default key items deleted because removed here
 @end
 @implementation SPSyncPlan
 - (instancetype)init
@@ -374,6 +378,14 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 		if (_keyFiles) {
 			[_state.itemIDByKeyPath setDictionary:plan.keyIDByPath ?: @{}];
 			_state.keyPathsStripped = [plan.keyPathsStripped copy] ?: @{};
+			if (!plan.syncPasswords) {
+				_state.defaultKeyItemIDs = @[]; // the list stays here; turning passwords on again joins it to the account's
+			} else if (plan.defaultKeyPathsAsRead) {
+				// Changed here meanwhile: the ids stay as they were, so the next pass merges that change too
+				BOOL written = [plan.defaultKeyPaths isEqualToArray:plan.defaultKeyPathsAsRead]
+					|| [_store applyDefaultSSHKeyPaths:plan.defaultKeyPaths ifUnchangedSince:plan.defaultKeyPathsAsRead];
+				if (written) _state.defaultKeyItemIDs = [plan.defaultKeyIDs copy];
+			}
 		}
 		if (plan.syncPasswords && [_store respondsToSelector:@selector(applySyncSecrets:toFavorite:localKey:)]) {
 			for (NSString *key in plan.secretsToApply) {
@@ -1021,11 +1033,19 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	return m;
 }
 
+/// A keyfile payload is one of the account's Default Keys (with its place in the list, defaultOrder).
+static BOOL SPSyncIsDefaultKey(NSDictionary *payload)
+{
+	id flag = payload[@"defaultKey"];
+	return [flag respondsToSelector:@selector(boolValue)] && [flag boolValue];
+}
+
 /// Two keyfile payloads carry the same key (macPath is per Mac and not compared).
 static BOOL SPSyncSameKey(NSDictionary *a, NSDictionary *b)
 {
 	for (NSString *k in @[@"name", @"content", @"passphrase"]) if (!SPSyncSame(a[k], b[k])) return NO;
-	return YES;
+	if (SPSyncIsDefaultKey(a) != SPSyncIsDefaultKey(b)) return NO;
+	return !SPSyncIsDefaultKey(a) || [a[@"defaultOrder"] integerValue] == [b[@"defaultOrder"] integerValue];
 }
 
 static NSString *SPSyncPassphraseKey(NSString *path) { return [@"SSH\n" stringByAppendingString:path]; }
@@ -1058,13 +1078,20 @@ static NSString *SPSyncPassphraseKey(NSString *path) { return [@"SSH\n" stringBy
 		return;
 	}
 
-	NSMutableSet *tried = [NSMutableSet set];
+	// The key files the favorites use (a key that is also one of the Default Keys is that item, planned with the list)
+	NSMutableArray<NSString *> *paths = [NSMutableArray array];
 	for (NSString *key in [localByKey.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
 		NSString *path = [SPSyncKeyFiles keyPathForFavorite:localByKey[key]];
-		if (!path || [tried containsObject:path]) continue;
-		[tried addObject:path];
-		NSDictionary *payload = [_keyFiles payloadForKeyPath:path passphrase:[self passphraseForKeyPath:path]];
+		if (path && ![paths containsObject:path]) [paths addObject:path];
+	}
+	[self planDefaultKeysInto:plan remote:remote mergeBase:mergeBase favoritePaths:[NSSet setWithArray:paths] takenIDs:takenIDs];
+
+	for (NSString *path in paths) {
+		if (_localKeyIDByPath[path]) continue; // one of the Default Keys
+		NSMutableDictionary *payload = [[_keyFiles payloadForKeyPath:path passphrase:[self passphraseForKeyPath:path]] mutableCopy];
 		if (!payload) continue; // unreadable: the favorite keeps what was synced
+		payload[@"defaultKey"] = @NO; // a key file only (no longer one of the Default Keys, if it was)
+		[payload removeObjectForKey:@"defaultOrder"];
 
 		NSString *itemID = plan.keyIDByPath[path];
 		SPSyncRemoteItem *r = itemID ? remote[itemID] : nil;
@@ -1084,6 +1111,7 @@ static NSString *SPSyncPassphraseKey(NSString *path) { return [@"SSH\n" stringBy
 			} else {
 				NSMutableDictionary *merged = [r.payload mutableCopy];
 				[merged addEntriesFromDictionary:payload];
+				if (!SPSyncIsDefaultKey(merged)) [merged removeObjectForKey:@"defaultOrder"];
 				plan.merged[itemID] = merged;
 				[self plan:plan push:itemID kind:SPSyncKindKeyFile payload:merged remote:r];
 			}
@@ -1091,6 +1119,182 @@ static NSString *SPSyncPassphraseKey(NSString *path) { return [@"SSH\n" stringBy
 			plan.merged[itemID] = payload;
 			[self plan:plan push:itemID kind:SPSyncKindKeyFile payload:payload remote:r];
 		}
+	}
+}
+
+#pragma mark Default Keys
+
+/**
+ * The Default Keys list (Settings ▸ SSH Keys) is one list for the whole account: each key is a keyfile item with
+ * "defaultKey": true and its place, "defaultOrder". Against the ids this Mac knew at its last sync
+ * (state.defaultKeyItemIDs): a key deleted elsewhere (or no longer a default key) leaves the list; a key removed here
+ * is deleted from the account (unless a favorite still uses that file as its key file: it stays as that); a key added
+ * elsewhere joins the list (written to Keys/ unless an identical file is already listed or at its macPath; never into
+ * ~/.ssh); a key added here is sent. The account's order is taken unless the list was reordered here. A listed key
+ * whose file is gone stays listed and its item is left as it is.
+ */
+- (void)planDefaultKeysInto:(SPSyncPlan *)plan remote:(NSDictionary<NSString *, SPSyncRemoteItem *> *)remote mergeBase:(NSDictionary *)mergeBase
+              favoritePaths:(NSSet<NSString *> *)favoritePaths takenIDs:(NSMutableSet *)takenIDs
+{
+	plan.defaultKeyRemovals = [NSMutableSet set];
+	if (![_store respondsToSelector:@selector(defaultSSHKeyPaths)] || ![_store respondsToSelector:@selector(applyDefaultSSHKeyPaths:ifUnchangedSince:)]) return;
+	NSArray<NSString *> *read = [_store defaultSSHKeyPaths] ?: @[];
+	plan.defaultKeyPathsAsRead = read;
+	NSMutableArray<NSString *> *list = [read mutableCopy];
+	NSSet<NSString *> *known = [NSSet setWithArray:_state.defaultKeyItemIDs ?: @[]];
+	NSMutableDictionary<NSString *, NSString *> *idByPath = plan.keyIDByPath;
+	NSString *(^listedPathOf)(NSString *) = ^NSString *(NSString *itemID) {
+		for (NSString *path in list) if ([idByPath[path] isEqualToString:itemID]) return path;
+		return nil;
+	};
+	BOOL (^isLiveDefault)(SPSyncRemoteItem *) = ^BOOL(SPSyncRemoteItem *r) {
+		return r.status == SPSyncRemoteLive && [r.kind isEqualToString:SPSyncKindKeyFile] && SPSyncIsDefaultKey(r.payload);
+	};
+
+	// Deleted elsewhere, or no longer a default key: it leaves the list
+	for (NSString *itemID in [known.allObjects sortedArrayUsingSelector:@selector(compare:)]) {
+		SPSyncRemoteItem *r = remote[itemID];
+		if (r.status == SPSyncRemoteUndecryptable || isLiveDefault(r)) continue;
+		NSString *path = listedPathOf(itemID);
+		if (path) [list removeObject:path];
+		if (r.status != SPSyncRemoteLive) {
+			[plan.drops addObject:itemID];
+			for (NSString *p in [idByPath allKeysForObject:itemID]) [idByPath removeObjectForKey:p];
+		}
+	}
+
+	// Removed here: deleted from the account (kept as a key file while a favorite uses it)
+	for (NSString *itemID in [known.allObjects sortedArrayUsingSelector:@selector(compare:)]) {
+		SPSyncRemoteItem *r = remote[itemID];
+		if (!isLiveDefault(r) || listedPathOf(itemID)) continue;
+		BOOL usedByFavorite = NO;
+		for (NSString *p in [idByPath allKeysForObject:itemID]) if ([favoritePaths containsObject:p]) usedByFavorite = YES;
+		if (usedByFavorite) continue; // the favorites' loop sends it as a key file only
+		[self plan:plan push:itemID kind:SPSyncKindKeyFile payload:nil remote:r];
+		[plan.defaultKeyRemovals addObject:itemID];
+		for (NSString *p in [idByPath allKeysForObject:itemID]) [idByPath removeObjectForKey:p];
+	}
+
+	// Added elsewhere: joins the list in the account's order (an identical key already listed here is that key)
+	NSMutableArray<NSString *> *remoteDefaults = [NSMutableArray array];
+	for (NSString *itemID in remote) if (isLiveDefault(remote[itemID])) [remoteDefaults addObject:itemID];
+	NSInteger (^orderOf)(NSString *) = ^NSInteger(NSString *itemID) { return [remote[itemID].payload[@"defaultOrder"] integerValue]; };
+	[remoteDefaults sortUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+		NSInteger oa = orderOf(a), ob = orderOf(b);
+		return oa < ob ? NSOrderedAscending : oa > ob ? NSOrderedDescending : [a compare:b];
+	}];
+	for (NSString *itemID in remoteDefaults) {
+		if ([known containsObject:itemID] || listedPathOf(itemID)) continue;
+		NSDictionary *payload = remote[itemID].payload;
+		NSString *adopted = nil;
+		for (NSString *path in list) {
+			NSString *otherID = idByPath[path];
+			if (otherID && isLiveDefault(remote[otherID])) continue;
+			if ([_keyFiles path:path holdsKeyOfPayload:payload]) { adopted = path; break; }
+		}
+		if (adopted) { idByPath[adopted] = itemID; continue; }
+		NSString *path = [_keyFiles localPathForPayload:payload];
+		if (!path) continue; // can't be written now: next time
+		[list removeObject:path];
+		NSUInteger at = list.count;
+		for (NSUInteger i = 0; i < list.count; i++) {
+			NSString *otherID = idByPath[list[i]];
+			if (otherID && isLiveDefault(remote[otherID]) && orderOf(otherID) > orderOf(itemID)) { at = i; break; }
+		}
+		[list insertObject:path atIndex:at];
+		for (NSString *p in [idByPath allKeysForObject:itemID]) [idByPath removeObjectForKey:p];
+		idByPath[path] = itemID;
+		[self adoptPassphraseOf:payload forKeyPath:path];
+	}
+
+	// The account's order, unless the list was reordered here
+	BOOL reorderedHere = NO;
+	NSInteger lastBaseOrder = NSIntegerMin;
+	for (NSString *path in read) {
+		NSDictionary *base = idByPath[path] ? mergeBase[idByPath[path]] : nil;
+		if (!base || !SPSyncIsDefaultKey(base)) continue;
+		NSInteger order = [base[@"defaultOrder"] integerValue];
+		if (order < lastBaseOrder) { reorderedHere = YES; break; }
+		lastBaseOrder = order;
+	}
+	if (!reorderedHere) {
+		NSMutableArray *ordered = [NSMutableArray array], *rest = [NSMutableArray array];
+		for (NSString *path in list) [(idByPath[path] && isLiveDefault(remote[idByPath[path]]) ? ordered : rest) addObject:path];
+		[ordered sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+			NSInteger oa = orderOf(idByPath[a]), ob = orderOf(idByPath[b]);
+			return oa < ob ? NSOrderedAscending : oa > ob ? NSOrderedDescending : NSOrderedSame;
+		}];
+		[list setArray:[ordered arrayByAddingObjectsFromArray:rest]];
+	}
+
+	// Each listed key, sent with its place
+	NSMutableArray<NSString *> *ids = [NSMutableArray array];
+	for (NSUInteger i = 0; i < list.count; i++) {
+		NSString *path = list[i];
+		NSString *itemID = idByPath[path];
+		SPSyncRemoteItem *r = itemID ? remote[itemID] : nil;
+		NSMutableDictionary *payload = [[_keyFiles payloadForKeyPath:path passphrase:[self passphraseForKeyPath:path]] mutableCopy];
+		if (!payload) { // the file is gone: listed still, its item left as it is
+			if (itemID) {
+				_localKeyIDByPath[path] = itemID;
+				[ids addObject:itemID];
+				if (r.status == SPSyncRemoteLive) plan.merged[itemID] = r.payload;
+			}
+			continue;
+		}
+		payload[@"defaultKey"] = @YES;
+		payload[@"defaultOrder"] = @(i);
+		if (r.status == SPSyncRemoteDeleted) { [plan.drops addObject:itemID]; itemID = nil; r = nil; }
+		if (!itemID) {
+			do { itemID = SPSyncNewItemID(); } while ([takenIDs containsObject:itemID]);
+			[takenIDs addObject:itemID];
+			idByPath[path] = itemID;
+		}
+		_localKeyIDByPath[path] = itemID;
+		[ids addObject:itemID];
+		if (r.status == SPSyncRemoteUndecryptable) continue; // frozen
+		if (r.status != SPSyncRemoteLive) {
+			plan.merged[itemID] = payload;
+			[self plan:plan push:itemID kind:SPSyncKindKeyFile payload:payload remote:r];
+			continue;
+		}
+		NSDictionary *base = mergeBase[itemID];
+		if (SPSyncSameKey(payload, r.payload)) {
+			plan.merged[itemID] = r.payload;
+		} else if (base && SPSyncSameKey(payload, base) && !SPSyncSameKey(r.payload, base)) {
+			// Changed elsewhere only: its passphrase and key are taken (a changed key is written to Keys/, never over the file here)
+			if (![_keyFiles path:path holdsKeyOfPayload:r.payload]) {
+				NSString *newPath = [_keyFiles localPathForPayload:r.payload];
+				if (newPath && ![newPath isEqualToString:path]) {
+					[idByPath removeObjectForKey:path];
+					[_localKeyIDByPath removeObjectForKey:path];
+					list[i] = newPath;
+					idByPath[newPath] = itemID;
+					_localKeyIDByPath[newPath] = itemID;
+					path = newPath;
+				}
+			}
+			[self adoptPassphraseOf:r.payload forKeyPath:path];
+			plan.merged[itemID] = r.payload;
+		} else {
+			NSMutableDictionary *merged = [r.payload mutableCopy];
+			[merged addEntriesFromDictionary:payload];
+			plan.merged[itemID] = merged;
+			[self plan:plan push:itemID kind:SPSyncKindKeyFile payload:merged remote:r];
+		}
+	}
+	plan.defaultKeyPaths = list;
+	plan.defaultKeyIDs = ids;
+}
+
+/// Takes a synced key's passphrase for the file at path (the SSH tunnel asks the Keychain's "SSH" item for it).
+- (void)adoptPassphraseOf:(NSDictionary *)payload forKeyPath:(NSString *)path
+{
+	NSString *passphrase = [payload[@"passphrase"] isKindOfClass:[NSString class]] ? payload[@"passphrase"] : @"";
+	@synchronized (_state.secretsLock) {
+		NSString *key = SPSyncPassphraseKey(path);
+		if (passphrase.length && ![_state.secrets[key] isEqualToString:passphrase]) _state.secrets[key] = passphrase;
+		else if (!passphrase.length && _state.secrets[key]) [_state.secrets removeObjectForKey:key];
 	}
 }
 
@@ -1103,7 +1307,10 @@ static NSString *SPSyncPassphraseKey(NSString *path) { return [@"SSH\n" stringBy
 	for (NSString *itemID in [remote.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
 		SPSyncRemoteItem *r = remote[itemID];
 		if (![r.kind isEqualToString:SPSyncKindKeyFile] || r.status != SPSyncRemoteLive || plan.merged[itemID]) continue;
-		if (!frozen && ![used containsObject:itemID] && mergeBase[itemID]) { // ours before, nothing refers to it now
+		if ([plan.defaultKeyRemovals containsObject:itemID]) continue;
+		// The Default Keys are decided with the list (planDefaultKeysInto:), never here
+		BOOL defaultKey = SPSyncIsDefaultKey(r.payload);
+		if (!frozen && !defaultKey && ![used containsObject:itemID] && mergeBase[itemID]) { // ours before, nothing refers to it now
 			[self plan:plan push:itemID kind:SPSyncKindKeyFile payload:nil remote:r];
 			for (NSString *path in [plan.keyIDByPath allKeysForObject:itemID]) [plan.keyIDByPath removeObjectForKey:path];
 		} else {

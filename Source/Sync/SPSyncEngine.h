@@ -65,6 +65,12 @@ __attribute__((visibility("default")))
 /// Task 7: the merged secrets to store for a favorite after an apply (only while syncPasswords is on).
 - (void)applySyncSecrets:(NSDictionary *)secrets toFavorite:(NSDictionary *)favorite localKey:(NSString *)localKey;
 
+/// The Default Keys list (Settings ▸ SSH Keys: SSH key file paths, in order). A store implementing both shares it
+/// with the account while settings.syncPasswords is on (see -[SPSyncEngine planDefaultKeysInto:…]).
+- (nullable NSArray<NSString *> *)defaultSSHKeyPaths;
+/// Writes the list unless it changed since readPaths was read (NO: it did; nothing written).
+- (BOOL)applyDefaultSSHKeyPaths:(NSArray<NSString *> *)paths ifUnchangedSince:(NSArray<NSString *> *)readPaths;
+
 /// Task 9: query scripts. A store implementing the first three takes part in query script sync (while the account's
 /// settings.syncQueryScripts is on); otherwise queryscript items are left alone in state.items.
 /// The saved script of a script key (SPQueryScriptStore key); nil = none.

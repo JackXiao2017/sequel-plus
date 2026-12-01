@@ -11,7 +11,7 @@
 #import <Foundation/Foundation.h>
 #import "SPSyncEngine.h"
 
-@class SPSyncPasswordRouter, SPKeychain, SPQueryScriptStore;
+@class SPSyncPasswordRouter, SPKeychain, SPQueryScriptStore, SPSSHDefaultKeys;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -38,6 +38,8 @@ __attribute__((visibility("default")))
 @property (atomic) BOOL readsSecrets;
 /// The Keychain (bypassing the router) for moving a favorite's items when sync renames it in "Favorites only".
 @property (atomic, strong, nullable) SPKeychain *keychain;
+/// The Default Keys list shared with the account (nil: not shared).
+@property (atomic, strong, nullable) SPSSHDefaultKeys *defaultKeys;
 
 /// Calls the base store's -prepareForSync when it has one.
 - (void)prepareForSync;

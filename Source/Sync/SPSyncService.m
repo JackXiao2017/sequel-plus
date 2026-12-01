@@ -13,6 +13,7 @@
 #import "SPSyncState.h"
 #import "SPSyncPasswordRouter.h"
 #import "SPSyncKeyFiles.h"
+#import "SPSSHDefaultKeys.h"
 #import "SPSyncPayloads.h"
 #import "SPSyncAppStore.h"
 #import "SPKeychain.h"
@@ -123,6 +124,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 		                               transport:nil favorites:[[SPSyncFavoritesControllerStore alloc] init]];
 		shared.queryScriptStore = [SPQueryScriptStore sharedStore];
 		shared.settingsDefaults = [NSUserDefaults standardUserDefaults];
+		shared.defaultKeys = [SPSSHDefaultKeys sharedKeys];
 	});
 	return shared;
 }
@@ -599,6 +601,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 
 	_appStore = [[SPSyncAppStore alloc] initWithFavorites:_favorites scriptStore:self.queryScriptStore];
 	_appStore.keychain = self.keychain;
+	_appStore.defaultKeys = self.defaultKeys;
 	SPSyncPasswordRouter *router = (sameState && _router) ? _router : [[SPSyncPasswordRouter alloc] initWithState:state];
 	router.secretsDidChange = ^{ [weakSelf scheduleStateSave]; };
 	if (_routerInstalled && router != _router) [SPKeychain setRouter:router];
@@ -1017,6 +1020,12 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	return @[@60, @300, @600, @900, @1800, @3600, @14400, @86400, @0];
 }
 
+- (void)setDefaultKeys:(SPSSHDefaultKeys *)defaultKeys
+{
+	_defaultKeys = defaultKeys;
+	dispatch_async(_queue, ^{ self->_appStore.defaultKeys = defaultKeys; });
+}
+
 - (void)setSettingsDefaults:(NSUserDefaults *)settingsDefaults
 {
 	_settingsDefaults = settingsDefaults;
@@ -1069,6 +1078,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	[self restore];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(favoritesDidSave:) name:SPFavoritesDidSaveNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(queryScriptDidSave:) name:SPQueryScriptDidSaveNotification object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(defaultKeysDidChange:) name:SPSSHDefaultKeysDidChangeNotification object:nil];
 	[self scheduleAutoCheck];
 	// The launch pass, after the restored status reached the main thread: when a check is due or changes made here
 	// weren't sent
@@ -1091,6 +1101,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	_scriptDebounceGeneration++;
 	[[NSNotificationCenter defaultCenter] removeObserver:self name:SPFavoritesDidSaveNotification object:nil];
 	[[NSNotificationCenter defaultCenter] removeObserver:self name:SPQueryScriptDidSaveNotification object:nil];
+	[[NSNotificationCenter defaultCenter] removeObserver:self name:SPSSHDefaultKeysDidChangeNotification object:nil];
 }
 
 /// Persists that something was saved here (sent at the next launch if the app quits first). On the queue, so a save
@@ -1115,6 +1126,13 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 		SPSyncService *service = weakSelf;
 		if (service && service->_debounceGeneration == generation) [service requestPassManual:NO];
 	});
+}
+
+/// The Default Keys list changed (here, or by a pass): sent like a favorites save while passwords sync.
+- (void)defaultKeysDidChange:(NSNotification *)notification
+{
+	if (!self.defaultKeys || notification.object != self.defaultKeys || !self.syncPasswords) return;
+	[self favoritesDidSave:notification];
 }
 
 - (void)queryScriptDidSave:(NSNotification *)notification

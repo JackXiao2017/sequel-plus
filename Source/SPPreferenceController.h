@@ -37,6 +37,7 @@
 @class SPAutoUpdatePreferencePane;
 @class SPNetworkPreferencePane;
 @class SPSyncPreferencePane;
+@class SPSSHKeysPreferencePane;
 
 /**
  * @class SPPreferenceController SPPreferenceController.h
@@ -55,6 +56,7 @@
 	IBOutlet SPAutoUpdatePreferencePane <SPPreferencePaneProtocol>    *autoUpdatePreferencePane;
 	IBOutlet SPNetworkPreferencePane <SPPreferencePaneProtocol>       *networkPreferencePane;
 	SPSyncPreferencePane <SPPreferencePaneProtocol>                   *syncPreferencePane; // built in code (its view too)
+	SPSSHKeysPreferencePane <SPPreferencePaneProtocol>               *sshKeysPreferencePane; // built in code (its view too)
 
 	NSToolbar *toolbar;
 	NSArray *preferencePanes;
@@ -68,6 +70,7 @@
 	NSToolbarItem *editorItem;
 	NSToolbarItem *shortcutItem;
 	NSToolbarItem *syncItem;
+	NSToolbarItem *sshKeysItem;
 	
 	SPPreferenceFontChangeTarget fontChangeTarget;
 }
@@ -79,6 +82,7 @@
 @property (readonly) SPAutoUpdatePreferencePane    *autoUpdatePreferencePane;
 @property (readonly) SPNetworkPreferencePane       *networkPreferencePane;
 @property (readonly) SPSyncPreferencePane          *syncPreferencePane;
+@property (readonly) SPSSHKeysPreferencePane       *sshKeysPreferencePane;
 
 /**
  * @property fontChangeTarget Indicates which font was changed. See SPPreferenceFontChangeTarget for values.

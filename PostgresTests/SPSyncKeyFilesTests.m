@@ -16,6 +16,7 @@
 @interface SPKeyFilesStore : NSObject <SPSyncLocalStore>
 @property (atomic, copy) NSDictionary *section;
 @property (nonatomic, strong) NSURL *fileURL;
+@property (atomic, copy) NSArray<NSString *> *defaultKeys;
 @end
 @implementation SPKeyFilesStore
 - (NSDictionary *)favoritesSection { @synchronized (self) { return _section; } }
@@ -29,6 +30,15 @@
 	}
 }
 - (NSURL *)favoritesFileURL { return _fileURL; }
+- (NSArray<NSString *> *)defaultSSHKeyPaths { @synchronized (self) { return _defaultKeys ?: @[]; } }
+- (BOOL)applyDefaultSSHKeyPaths:(NSArray<NSString *> *)paths ifUnchangedSince:(NSArray<NSString *> *)readPaths
+{
+	@synchronized (self) {
+		if (![(_defaultKeys ?: @[]) isEqualToArray:readPaths]) return NO;
+		_defaultKeys = [paths copy];
+		return YES;
+	}
+}
 @end
 
 @interface SPKeyFilesMac : NSObject
@@ -483,6 +493,184 @@ static mode_t ModeOf(NSString *path) { struct stat st; return stat(path.fileSyst
 	[self sync:b];
 	XCTAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:bPath]);
 	XCTAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:keyPath]);
+}
+
+#pragma mark - Default Keys (one list for the account)
+
+- (NSArray<NSString *> *)defaultKeyItemIDs
+{
+	NSMutableArray *ids = [NSMutableArray array];
+	for (NSString *itemID in [self liveItemIDsOfKind:@"keyfile"]) if ([[self serverPayload:itemID][@"defaultKey"] boolValue]) [ids addObject:itemID];
+	return ids;
+}
+
+- (NSDictionary *)defaultKeyPayloadNamed:(NSString *)name
+{
+	for (NSString *itemID in [self defaultKeyItemIDs]) if ([[self serverPayload:itemID][@"name"] isEqual:name]) return [self serverPayload:itemID];
+	return nil;
+}
+
+- (void)assertNoWritesSince:(NSUInteger)start
+{
+	for (NSString *line in [_server.requestLog subarrayWithRange:NSMakeRange(start, _server.requestLog.count - start)]) {
+		XCTAssertFalse([line hasPrefix:@"PUT"] || [line hasPrefix:@"DELETE"], @"%@", line);
+	}
+}
+
+- (NSString *)passphraseOf:(SPKeyFilesMac *)mac path:(NSString *)path
+{
+	@synchronized (mac.state.secretsLock) { return mac.state.secrets[[@"SSH\n" stringByAppendingString:path]]; }
+}
+
+- (void)testDefaultKeysAreOneListForTheAccount
+{
+	[self newAccount];
+	NSString *rsa = [self writeFile:@"id_rsa" content:@"DEFAULT-RSA"];
+	NSString *ed = [self writeFile:@"id_ed25519" content:@"DEFAULT-ED"];
+	SPKeyFilesMac *a = [self macWithSection:nil];
+	a.store.defaultKeys = @[rsa, ed];
+	@synchronized (a.state.secretsLock) { a.state.secrets[[@"SSH\n" stringByAppendingString:ed]] = @"ed-pass"; }
+
+	// Favorites only: the list stays on this Mac
+	[self sync:a];
+	XCTAssertEqual([self liveItemIDsOfKind:@"keyfile"].count, 0u);
+
+	// Favorites and passwords: each key goes up with its place and passphrase
+	a.state.syncPasswords = YES;
+	[self sync:a];
+	XCTAssertEqual([self defaultKeyItemIDs].count, 2u);
+	XCTAssertEqualObjects([self defaultKeyPayloadNamed:@"id_rsa"][@"defaultOrder"], @0);
+	XCTAssertEqualObjects([self defaultKeyPayloadNamed:@"id_ed25519"][@"defaultOrder"], @1);
+	XCTAssertEqualObjects([self defaultKeyPayloadNamed:@"id_ed25519"][@"passphrase"], @"ed-pass");
+	XCTAssertEqualObjects([self defaultKeyPayloadNamed:@"id_rsa"][@"macPath"], rsa);
+	NSUInteger start = _server.requestLog.count;
+	[self sync:a];
+	[self assertNoWritesSince:start];
+
+	// Another Mac gets the same list (an identical file at the key's path is used as it is) and its passphrases
+	SPKeyFilesMac *b = [self macWithSection:nil];
+	[self sync:b];
+	XCTAssertEqualObjects(b.store.defaultKeys, (@[rsa, ed]));
+	XCTAssertEqualObjects([self passphraseOf:b path:ed], @"ed-pass");
+	start = _server.requestLog.count;
+	[self sync:b];
+	[self sync:a];
+	[self assertNoWritesSince:start];
+
+	// Removed on one Mac: removed from the account and from the other Mac's list (the file stays)
+	b.store.defaultKeys = @[ed];
+	[self sync:b];
+	XCTAssertEqual([self defaultKeyItemIDs].count, 1u);
+	[self sync:a];
+	XCTAssertEqualObjects(a.store.defaultKeys, (@[ed]));
+	XCTAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:rsa]);
+
+	// Added on one Mac: joins the other's list at the end
+	NSString *extra = [self writeFile:@"work_key" content:@"WORK-KEY"];
+	a.store.defaultKeys = @[ed, extra];
+	[self sync:a];
+	[self sync:b];
+	XCTAssertEqualObjects(b.store.defaultKeys, (@[ed, extra]));
+
+	// Reordered on one Mac: the other follows
+	b.store.defaultKeys = @[extra, ed];
+	[self sync:b];
+	XCTAssertEqualObjects([self defaultKeyPayloadNamed:@"work_key"][@"defaultOrder"], @0);
+	[self sync:a];
+	XCTAssertEqualObjects(a.store.defaultKeys, (@[extra, ed]));
+	start = _server.requestLog.count;
+	[self sync:a];
+	[self sync:b];
+	[self assertNoWritesSince:start];
+
+	// Back to favorites only: the items go, each Mac keeps its list
+	a.state.syncPasswords = NO;
+	[self sync:a];
+	[self sync:b];
+	XCTAssertEqual([self liveItemIDsOfKind:@"keyfile"].count, 0u);
+	XCTAssertEqualObjects(a.store.defaultKeys, (@[extra, ed]));
+	XCTAssertEqualObjects(b.store.defaultKeys, (@[extra, ed]));
+}
+
+- (void)testDefaultKeyFromElsewhereIsWrittenToKeys
+{
+	[self newAccount];
+	NSString *ed = [self writeFile:@"id_ed25519" content:@"A-ED"];
+	SPKeyFilesMac *a = [self macWithSection:nil];
+	a.store.defaultKeys = @[ed];
+	a.state.syncPasswords = YES;
+	[self sync:a];
+
+	// b doesn't have a's file: the key is written to b's Keys folder (0600), never at a's path
+	NSString *moved = [ed stringByAppendingString:@".moved"];
+	XCTAssertTrue([[NSFileManager defaultManager] moveItemAtPath:ed toPath:moved error:NULL]);
+	SPKeyFilesMac *b = [self macWithSection:nil];
+	[self sync:b];
+	XCTAssertFalse([[NSFileManager defaultManager] fileExistsAtPath:ed]);
+	XCTAssertTrue([[NSFileManager defaultManager] moveItemAtPath:moved toPath:ed error:NULL]);
+	NSString *bPath = [b.keysDir.path stringByAppendingPathComponent:@"id_ed25519"];
+	XCTAssertEqualObjects(b.store.defaultKeys, @[bPath]);
+	XCTAssertEqualObjects([NSString stringWithContentsOfFile:bPath encoding:NSUTF8StringEncoding error:NULL], @"A-ED");
+	XCTAssertEqual(ModeOf(bPath), (mode_t)0600);
+
+	// A key changed elsewhere is written to Keys/ again, never over the file here
+	[@"A-ED-2" writeToFile:ed atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	[self sync:a];
+	[self sync:b];
+	XCTAssertEqual(b.store.defaultKeys.count, 1u);
+	XCTAssertEqualObjects([NSString stringWithContentsOfFile:b.store.defaultKeys.firstObject encoding:NSUTF8StringEncoding error:NULL], @"A-ED-2");
+	XCTAssertEqualObjects([NSString stringWithContentsOfFile:bPath encoding:NSUTF8StringEncoding error:NULL], @"A-ED");
+}
+
+- (void)testDefaultKeyAlsoUsedByAFavoriteIsOneItem
+{
+	[self newAccount];
+	NSString *ed = [self writeFile:@"id_ed25519" content:@"DEFAULT-ED"];
+	NSDictionary *fav = @{@"id": @1, @"name": @"ssh", @"host": @"h", @"user": @"u", @"type": @2, @"sshHost": @"jump",
+	                      @"sshKeyLocationEnabled": @YES, @"sshKeyLocation": ed};
+	SPKeyFilesMac *a = [self macWithSection:@{@"Name": @"Favorites", @"IsExpanded": @YES, @"Children": @[fav]}];
+	a.store.defaultKeys = @[ed];
+	a.state.syncPasswords = YES;
+	[self sync:a];
+	NSArray *keys = [self liveItemIDsOfKind:@"keyfile"];
+	XCTAssertEqual(keys.count, 1u);
+	XCTAssertEqualObjects([self serverPayload:keys.firstObject][@"defaultKey"], @YES);
+	XCTAssertEqualObjects([self serverPayload:[self liveItemIDsOfKind:@"connection"].firstObject][@"keyFile"], keys.firstObject);
+	NSUInteger start = _server.requestLog.count;
+	[self sync:a];
+	[self assertNoWritesSince:start];
+
+	// Removed from the list, the favorite still uses it: it stays on the account as that favorite's key file
+	a.store.defaultKeys = @[];
+	[self sync:a];
+	XCTAssertEqual([self liveItemIDsOfKind:@"keyfile"].count, 1u);
+	XCTAssertEqualObjects([self serverPayload:keys.firstObject][@"defaultKey"], @NO);
+	SPKeyFilesMac *b = [self macWithSection:nil];
+	[self sync:b];
+	XCTAssertEqualObjects(b.store.defaultKeys ?: @[], @[]);
+	start = _server.requestLog.count;
+	[self sync:a];
+	[self assertNoWritesSince:start];
+}
+
+- (void)testSameKeyListedOnTwoMacsIsOneItem
+{
+	[self newAccount];
+	NSString *ed = [self writeFile:@"id_ed25519" content:@"SHARED-ED"];
+	NSString *copy = [self writeFile:@"id_ed25519_copy" content:@"SHARED-ED"];
+	SPKeyFilesMac *a = [self macWithSection:nil];
+	a.store.defaultKeys = @[ed];
+	a.state.syncPasswords = YES;
+	[self sync:a];
+
+	SPKeyFilesMac *b = [self macWithSection:nil];
+	b.store.defaultKeys = @[copy]; // the same key, elsewhere on b
+	[self sync:b];
+	[self sync:b];
+	[self sync:a];
+	XCTAssertEqual([self liveItemIDsOfKind:@"keyfile"].count, 1u, @"b's copy is a's key");
+	XCTAssertEqualObjects(b.store.defaultKeys, @[copy]);
+	XCTAssertEqualObjects(a.store.defaultKeys, @[ed]);
 }
 
 @end

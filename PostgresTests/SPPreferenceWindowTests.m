@@ -20,12 +20,17 @@
 	for (NSToolbarItem *item in items) {
 		[controller displayPreferencePane:item];
 		CGFloat width = [window contentRectForFrameRect:window.frame].size.width;
-		XCTAssertGreaterThanOrEqual(width, 750, @"%@", item.label);
+		XCTAssertGreaterThanOrEqual(width, 840, @"%@", item.label);
 		NSView *container = window.contentView.subviews.firstObject;
 		NSView *pane = container.subviews.firstObject;
 		XCTAssertNotNil(pane, @"%@", item.label);
 		XCTAssertEqualWithAccuracy(NSMidX(pane.frame), NSWidth(container.frame) / 2, 1, @"%@ is centred", item.label);
 	}
+	// Every icon fits (none behind the » menu), SSH Keys included
+	NSPredicate *isSSHKeys = [NSPredicate predicateWithFormat:@"itemIdentifier == %@", SPPreferenceToolbarSSHKeys];
+	XCTAssertEqual([items filteredArrayUsingPredicate:isSSHKeys].count, 1u);
+	NSArray *visible = window.toolbar.visibleItems;
+	if (visible) XCTAssertEqual(visible.count, items.count, @"%@", [visible valueForKey:@"label"]);
 	[window orderOut:nil];
 }
 

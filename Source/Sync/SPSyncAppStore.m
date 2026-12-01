@@ -9,6 +9,7 @@
 #import "SPKeychain.h"
 #import "SPFavoritesController.h"
 #import "SPQueryScriptStore.h"
+#import "SPSSHDefaultKeys.h"
 
 @implementation SPSyncFavoritesControllerStore
 
@@ -65,6 +66,17 @@ static NSString *const SPSyncAppPostgresPrefix = @"postgresql:";
 - (NSDictionary *)favoritesSection { return [_favorites favoritesSection]; }
 
 - (NSURL *)favoritesFileURL { return [_favorites favoritesFileURL]; }
+
+- (NSArray<NSString *> *)defaultSSHKeyPaths
+{
+	return self.defaultKeys.paths;
+}
+
+- (BOOL)applyDefaultSSHKeyPaths:(NSArray<NSString *> *)paths ifUnchangedSince:(NSArray<NSString *> *)readPaths
+{
+	SPSSHDefaultKeys *keys = self.defaultKeys;
+	return keys ? [keys setPaths:paths ifUnchangedSince:readPaths] : NO;
+}
 
 - (BOOL)applyFavoritesSection:(NSDictionary *)section ifUnchangedSince:(NSDictionary *)readSection
 {

@@ -31,6 +31,7 @@
 //  More info at <https://github.com/sequelpro/sequelpro>
 
 #import "SPSSHTunnel.h"
+#import "SPSSHDefaultKeys.h"
 #import "RegexKitLite.h"
 #import "SPKeychain.h"
 #import "SPAlertSheets.h"
@@ -373,9 +374,10 @@ static unsigned short getRandomPort();
 		// Allow three password prompts
 		TA(@"-o",@"NumberOfPasswordPrompts=3");
 
-		// Specify an identity file if available
-		if (identityFilePath) {
-			TA(@"-i", identityFilePath);
+		// The favorite's identity file; without one, the Default Keys (Settings ▸ SSH Keys) in order, then ssh's own
+		// ~/.ssh keys (ssh stops trying those once any -i is given)
+		for (NSString *identityFile in [[SPSSHDefaultKeys sharedKeys] identityFilesForKeyFile:identityFilePath]) {
+			TA(@"-i", identityFile);
 		}
 
 		// If keepalive is set in the preferences, use the same value for the SSH tunnel

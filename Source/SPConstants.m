@@ -295,6 +295,7 @@ NSString *SPPreferenceToolbarNetwork             = @"SPPreferenceToolbarNetwork"
 NSString *SPPreferenceToolbarEditor              = @"SPPreferenceToolbarEditor";
 NSString *SPPreferenceToolbarShortcuts           = @"SPPreferenceToolbarShortcuts";
 NSString *SPPreferenceToolbarSync                = @"SPPreferenceToolbarSync";
+NSString *SPPreferenceToolbarSSHKeys             = @"SPPreferenceToolbarSSHKeys";
 
 // Connection favorite keys
 NSString *SPFavoritesRootKey                             = @"Favorites Root";

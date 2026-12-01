@@ -247,7 +247,7 @@ static __weak NSView *SPSyncPromptView;
 
 + (NSString *)favoritesAndPasswordsWarning
 {
-	return NSLocalizedString(@"Favorites and passwords: passwords and SSH key files leave this device's Keychain and sync to all your devices, encrypted with your account password. Anyone who knows your account password can read them.", @"sync: favorites and passwords warning (spec copy)");
+	return NSLocalizedString(@"Favorites and passwords: passwords, SSH key files and your Default Keys (Settings ▸ SSH Keys) leave this device's Keychain and sync to all your devices, encrypted with your account password. Anyone who knows your account password can read them.", @"sync: favorites and passwords warning (spec copy)");
 }
 
 #pragma mark Account sheets

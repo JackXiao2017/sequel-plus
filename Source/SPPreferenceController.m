@@ -33,9 +33,10 @@
 #import "SPEditorPreferencePane.h"
 #import "SPGeneralPreferencePane.h"
 #import "SPSyncPreferencePane.h"
+#import "SPSSHKeysPreferencePane.h"
 
 /// Wide enough for the 7 toolbar icons with their labels (measured: 750 pt fits them)
-static const CGFloat SPPreferencesWindowWidth = 780;
+static const CGFloat SPPreferencesWindowWidth = 860;
 
 @interface SPPreferenceController () <NSWindowDelegate>
 
@@ -55,6 +56,7 @@ static const CGFloat SPPreferencesWindowWidth = 780;
 @synthesize autoUpdatePreferencePane;
 @synthesize networkPreferencePane;
 @synthesize syncPreferencePane;
+@synthesize sshKeysPreferencePane;
 @synthesize fontChangeTarget;
 
 - (id)init
@@ -73,6 +75,7 @@ static const CGFloat SPPreferencesWindowWidth = 780;
 {
 	// Settings ▸ Sync is built in code (no nib); the others come from Preferences.xib
 	syncPreferencePane = [[SPSyncPreferencePane alloc] init];
+	sshKeysPreferencePane = [[SPSSHKeysPreferencePane alloc] init];
 
 	[self _setupToolbar];
 
@@ -84,6 +87,7 @@ static const CGFloat SPPreferencesWindowWidth = 780;
 					   autoUpdatePreferencePane,
 					   networkPreferencePane,
 					   syncPreferencePane,
+					   sshKeysPreferencePane,
 					   nil];
 }
 
@@ -217,6 +221,15 @@ static const CGFloat SPPreferencesWindowWidth = 780;
 	[syncItem setTarget:self];
 	[syncItem setAction:@selector(displayPreferencePane:)];
 
+	// SSH Keys preferences
+	sshKeysItem = [[NSToolbarItem alloc] initWithItemIdentifier:[sshKeysPreferencePane preferencePaneIdentifier]];
+
+	[sshKeysItem setLabel:[sshKeysPreferencePane preferencePaneName]];
+	[sshKeysItem setImage:[sshKeysPreferencePane preferencePaneIcon]];
+	[sshKeysItem setToolTip:[sshKeysPreferencePane preferencePaneToolTip]];
+	[sshKeysItem setTarget:self];
+	[sshKeysItem setAction:@selector(displayPreferencePane:)];
+
 	[toolbar setDelegate:self];
 	[toolbar setSelectedItemIdentifier:[generalPreferencePane preferencePaneIdentifier]];
 	[toolbar setAllowsUserCustomization:NO];
@@ -309,6 +322,9 @@ static const CGFloat SPPreferencesWindowWidth = 780;
 	else if ([itemIdentifier isEqualToString:SPPreferenceToolbarSync]) {
 		return syncItem;
 	}
+	else if ([itemIdentifier isEqualToString:SPPreferenceToolbarSSHKeys]) {
+		return sshKeysItem;
+	}
 
 	return [[[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier] autorelease];
 }
@@ -323,7 +339,8 @@ static const CGFloat SPPreferencesWindowWidth = 780;
 			 SPPreferenceToolbarShortcuts,
 			 SPPreferenceToolbarAutoUpdate,
 			 SPPreferenceToolbarNetwork,
-			 SPPreferenceToolbarSync
+			 SPPreferenceToolbarSync,
+			 SPPreferenceToolbarSSHKeys
 			 ];
 }
 
@@ -337,7 +354,8 @@ static const CGFloat SPPreferencesWindowWidth = 780;
 			 SPPreferenceToolbarShortcuts,
 			 SPPreferenceToolbarAutoUpdate,
 			 SPPreferenceToolbarNetwork,
-			 SPPreferenceToolbarSync
+			 SPPreferenceToolbarSync,
+			 SPPreferenceToolbarSSHKeys
 			 ];
 }
 
@@ -351,7 +369,8 @@ static const CGFloat SPPreferencesWindowWidth = 780;
 			 SPPreferenceToolbarShortcuts,
 			 SPPreferenceToolbarAutoUpdate,
 			 SPPreferenceToolbarNetwork,
-			 SPPreferenceToolbarSync
+			 SPPreferenceToolbarSync,
+			 SPPreferenceToolbarSSHKeys
 			 ];
 }
 
@@ -368,6 +387,8 @@ static const CGFloat SPPreferencesWindowWidth = 780;
 	SPClear(networkItem);
 	SPClear(syncItem);
 	SPClear(syncPreferencePane);
+	SPClear(sshKeysItem);
+	SPClear(sshKeysPreferencePane);
 	
 	[super dealloc];
 }

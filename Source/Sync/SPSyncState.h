@@ -57,6 +57,8 @@ __attribute__((visibility("default")))
 /// the favorite had a keyfile item (empty dictionary while keyed). After "Favorites and passwords" is switched off the
 /// engine records this Mac's values here and treats them as unchanged until they are edited (see SPSyncEngine).
 @property (nonatomic, copy) NSDictionary<NSString *, NSDictionary *> *keyPathsStripped;
+/// The Default Keys' keyfile item ids as of the last sync (in list order): what was added or removed since, here or elsewhere.
+@property (nonatomic, copy) NSArray<NSString *> *defaultKeyItemIDs;
 /// "<name>\n<account>" → password
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *secrets;
 /// localKeys of favorites whose Keychain item this build can't read.

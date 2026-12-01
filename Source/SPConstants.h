@@ -509,6 +509,7 @@ extern NSString *SPPreferenceToolbarNetwork;
 extern NSString *SPPreferenceToolbarEditor;
 extern NSString *SPPreferenceToolbarShortcuts;
 extern NSString *SPPreferenceToolbarSync __attribute__((visibility("default")));
+extern NSString *SPPreferenceToolbarSSHKeys __attribute__((visibility("default")));
 
 // Connection favorite keys
 extern NSString *SPFavoritesRootKey;

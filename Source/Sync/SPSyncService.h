@@ -15,6 +15,7 @@
 #import "SPSyncCredentials.h"
 #import "SPSyncEngine.h"
 
+@class SPSSHDefaultKeys;
 @class SPKeychain, SPQueryScriptStore;
 
 NS_ASSUME_NONNULL_BEGIN
@@ -164,6 +165,9 @@ __attribute__((visibility("default")))
 @property (nonatomic, strong) SPKeychain *keychain;
 /// nil: query scripts aren't synced by this instance. The app's: +[SPQueryScriptStore sharedStore].
 @property (nonatomic, strong, nullable) SPQueryScriptStore *queryScriptStore;
+/// The Default Keys list (Settings ▸ SSH Keys) shared with the account while passwords sync; nil: not shared.
+/// sharedService uses +[SPSSHDefaultKeys sharedKeys]. Set before signing in.
+@property (nonatomic, strong, nullable) SPSSHDefaultKeys *defaultKeys;
 /// The engine's clock (ms since 1970); tests inject one.
 @property (nonatomic, copy, nullable) long long (^clock)(void);
 

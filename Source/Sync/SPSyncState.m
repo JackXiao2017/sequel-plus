@@ -83,6 +83,7 @@ static BOOL SPSyncWritePrivateFile(NSString *path, NSData *data, NSError **error
 		_itemIDByScriptKey = [NSMutableDictionary dictionary];
 		_itemIDByKeyPath = [NSMutableDictionary dictionary];
 		_keyPathsStripped = @{};
+		_defaultKeyItemIDs = @[];
 		_secrets = [NSMutableDictionary dictionary];
 		_unreadableKeychainFavorites = @[];
 		_secretsLock = [NSObject new];
@@ -207,6 +208,7 @@ static BOOL SPSyncWritePrivateFile(NSString *path, NSData *data, NSError **error
 	state.itemIDByScriptKey = SPSyncMutableDictionary(d[@"itemIDByScriptKey"]);
 	state.itemIDByKeyPath = SPSyncMutableDictionary(d[@"itemIDByKeyPath"]);
 	state.keyPathsStripped = [d[@"keyPathsStripped"] isKindOfClass:[NSDictionary class]] ? d[@"keyPathsStripped"] : @{};
+	state.defaultKeyItemIDs = [d[@"defaultKeyItemIDs"] isKindOfClass:[NSArray class]] ? d[@"defaultKeyItemIDs"] : @[];
 	state.secrets = SPSyncMutableDictionary(d[@"secrets"]);
 	state.unreadableKeychainFavorites = [d[@"unreadableKeychainFavorites"] isKindOfClass:[NSArray class]] ? d[@"unreadableKeychainFavorites"] : @[];
 	state.pendingChoice = [d[@"pendingChoice"] isKindOfClass:[NSDictionary class]] ? d[@"pendingChoice"] : nil;
@@ -237,6 +239,7 @@ static BOOL SPSyncWritePrivateFile(NSString *path, NSData *data, NSError **error
 	d[@"itemIDByScriptKey"] = _itemIDByScriptKey;
 	d[@"itemIDByKeyPath"] = _itemIDByKeyPath;
 	d[@"keyPathsStripped"] = _keyPathsStripped ?: @{};
+	d[@"defaultKeyItemIDs"] = _defaultKeyItemIDs ?: @[];
 	if (_pendingChoice) d[@"pendingChoice"] = _pendingChoice;
 	// SPSyncPasswordRouter changes these from other threads under @synchronized(secretsLock)
 	NSUInteger generation;

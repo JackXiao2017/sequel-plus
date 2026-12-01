@@ -1263,7 +1263,7 @@ static NSDictionary *Section(NSArray *children)
 	XCTAssertEqualObjects(titles, (@[@"Keep Them", @"Delete"]), @"shown left to right as [Delete] [Keep Them]; Keep Them is the default");
 
 	XCTAssertEqualObjects([SPSyncSheets favoritesOnlyWarning], @"Favorites only: your connection settings sync, encrypted so only you can read them. Passwords and key files stay on this device.");
-	XCTAssertEqualObjects([SPSyncSheets favoritesAndPasswordsWarning], @"Favorites and passwords: passwords and SSH key files leave this device's Keychain and sync to all your devices, encrypted with your account password. Anyone who knows your account password can read them.");
+	XCTAssertEqualObjects([SPSyncSheets favoritesAndPasswordsWarning], @"Favorites and passwords: passwords, SSH key files and your Default Keys (Settings ▸ SSH Keys) leave this device's Keychain and sync to all your devices, encrypted with your account password. Anyone who knows your account password can read them.");
 }
 
 - (void)testPreferencesWindowHasSyncPane
@@ -1278,7 +1278,9 @@ static NSDictionary *Section(NSArray *children)
 	XCTAssertNotNil(syncItem);
 	XCTAssertEqualObjects(syncItem.label, @"Sync");
 	XCTAssertNotNil(syncItem.image);
-	XCTAssertEqualObjects(window.toolbar.items.lastObject.itemIdentifier, SPPreferenceToolbarSync);
+	NSArray<NSToolbarItem *> *toolbarItems = window.toolbar.items;
+	XCTAssertEqualObjects(toolbarItems[toolbarItems.count - 2].itemIdentifier, SPPreferenceToolbarSync, @"Sync, then SSH Keys, at the end");
+	XCTAssertEqualObjects(toolbarItems.lastObject.itemIdentifier, SPPreferenceToolbarSSHKeys);
 
 	SPSyncPreferencePane *pane = [controller valueForKey:@"syncPreferencePane"];
 	XCTAssertTrue([pane isKindOfClass:[SPSyncPreferencePane class]]);
