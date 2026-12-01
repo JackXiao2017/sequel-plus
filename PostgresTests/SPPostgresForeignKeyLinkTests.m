@@ -389,10 +389,10 @@ static const NSUInteger SPLinkTestPort = 55418;
 	[[self grid] scrollColumnToVisible:columnIndex];
 	[[self grid] displayIfNeeded];
 
-	// The arrow: at the right edge, or just left of the picker icon when that shows (it takes the edge)
+	// The arrow: at the right edge, or left of the picker icon and the value icon when they show
 	NSRect cellFrame = [[self grid] frameOfCellAtColumn:columnIndex row:row];
 	SPTextAndLinkCell *cell = (SPTextAndLinkCell *)[self preparedCellAtRow:row column:@"customer_id"];
-	NSRect arrow = SPTextButtonSlotRect(cellFrame, cell.pickerIconActive ? 1 : 0);
+	NSRect arrow = SPTextButtonSlotRect(cellFrame, (cell.pickerIconActive ? 1 : 0) + (cell.valueIconActive ? 1 : 0));
 	NSPoint inGrid = NSMakePoint(NSMidX(arrow), NSMidY(cellFrame));
 	NSPoint inWindow = [[self grid] convertPoint:inGrid toView:nil];
 	NSWindow *window = [self.controller window];

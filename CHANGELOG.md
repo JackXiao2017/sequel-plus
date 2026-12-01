@@ -46,6 +46,7 @@ Upgrading from 2.0.7.
 
 ### Data grid icons
 - The value popover icon and the foreign key picker icon have swapped: a TEXT or JSON cell's value icon is now the list (☰), and a foreign key cell's picker icon is now the document with a magnifying glass, in the Content and Query grids of MySQL and PostgreSQL.
+- On a text foreign key cell the value icon (☰) is now just right of the foreign key arrow, not left of it; the picker icon stays at the right edge. As in Sequel Plus for Android.
 
 ## Sequel Plus 2.0.7
 

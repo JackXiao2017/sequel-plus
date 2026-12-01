@@ -55,11 +55,6 @@ NSRect SPTextButtonSlotRect(NSRect inRect, NSUInteger slot)
 	return NSOffsetRect(arrow, -(CGFloat)slot * (NSWidth(arrow) + 2), 0);
 }
 
-NSRect SPTextValueIconRectFromCellRect(NSRect inRect, BOOL hasLinkArrow)
-{
-	return SPTextButtonSlotRect(inRect, hasLinkArrow ? 1 : 0);
-}
-
 static const NSCellImagePosition SPTextValueIconImagePosition = NSImageRight; // as the arrow's image
 
 
@@ -208,20 +203,21 @@ static const NSCellImagePosition SPTextValueIconImagePosition = NSImageRight; //
 	return hasPickerIcon && pickerIconActive;
 }
 
-/// The slot of each shown button (the picker icon, the arrow, the value icon, in that order from the right).
+/// The slot of each shown button (the picker icon, the value icon, the arrow, in that order from the right: the value
+/// icon sits right of the arrow).
 - (NSUInteger)_pickerSlot
 {
 	return 0;
 }
 
-- (NSUInteger)_linkSlot
+- (NSUInteger)_valueSlot
 {
 	return [self _pickerIconShows] ? 1 : 0;
 }
 
-- (NSUInteger)_valueSlot
+- (NSUInteger)_linkSlot
 {
-	return ([self _pickerIconShows] ? 1 : 0) + ([self _linkShows] ? 1 : 0);
+	return ([self _pickerIconShows] ? 1 : 0) + ([self _valueIconShows] ? 1 : 0);
 }
 
 - (NSUInteger)_shownButtonCount
