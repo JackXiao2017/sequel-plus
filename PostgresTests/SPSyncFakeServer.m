@@ -238,6 +238,7 @@ static SPFakeReply fail(NSInteger status, NSString *code, NSString *message) { r
 		if (isPut) {
 			NSString *kind = body[@"kind"], *ciphertext = body[@"ciphertext"];
 			if (![kind isKindOfClass:[NSString class]] || ![ciphertext isKindOfClass:[NSString class]]) return fail(400, @"invalid-request", @"kind and ciphertext are required.");
+			if ([self.refusedKinds containsObject:kind]) return fail(400, @"invalid-request", @"kind must be one of connection, keyfile, layout, queryscript, settings.");
 			if (ciphertext.length > 262144) return fail(413, @"too-large", @"The item is too large.");
 			_items[iid] = [@{@"kind": kind, @"ciphertext": ciphertext, @"deleted": @NO, @"version": @(++_accountVersion), @"updatedAt": @(3000 + _accountVersion)} mutableCopy];
 		} else {

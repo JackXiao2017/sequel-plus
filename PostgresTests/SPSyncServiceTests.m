@@ -11,6 +11,7 @@
 #import "SPSyncFakeServer.h"
 #import "../Source/Sync/SPSyncPreferencePane.h"
 #import "../Source/Sync/SPSyncSheets.h"
+#import "../Source/Postgres/SPPostgresQueryStore.h"
 
 // SPSyncService wiring: sign-in/up/out, password reset, settings, triggers and the app store. Every service runs
 // against SPSyncFakeServer with an in-memory credential store and a fake Keychain backend (never the real Keychain);
@@ -1709,6 +1710,78 @@ static NSDictionary *Section(NSArray *children)
 	XCTAssertNotNil([SPKeychain router]);
 	XCTAssertEqualObjects([[SPKeychain router] routerPasswordForName:[SPSyncPasswordRouter dbKeychainNameForFavorite:f] account:[SPSyncPasswordRouter dbKeychainAccountForFavorite:f]], @"secret");
 	XCTAssertEqual(relaunched.completedPassCount, 0u, @"-restore runs no pass");
+}
+
+#pragma mark - Query favorites
+
+/// A Mac's query favorites lists: its own user defaults suite (removed at the end) and PostgreSQL store file.
+- (SPSyncAppQueryFavorites *)queryFavoritesFor:(SPServiceMac *)mac suites:(NSMutableArray *)suites
+{
+	NSString *suite = [@"SPSyncServiceTests-" stringByAppendingString:[[NSUUID UUID] UUIDString]];
+	[suites addObject:suite];
+	NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+	SPPostgresQueryStore *store = [[SPPostgresQueryStore alloc] initWithFileURL:[mac.dir URLByAppendingPathComponent:@"PostgresQueryFavorites.plist"]];
+	SPSyncAppQueryFavorites *favorites = [[SPSyncAppQueryFavorites alloc] initWithDefaults:defaults postgresStore:store];
+	mac.service.queryFavorites = favorites;
+	return favorites;
+}
+
+- (void)testQueryFavoritesSyncWhenTheirCheckboxIsOnAndAnEditHereIsSent
+{
+	NSMutableArray *suites = [NSMutableArray array];
+	SPServiceMac *a = [self macWithSection:Section(@[Fav(1, @"One", @"h1")])];
+	SPSyncAppQueryFavorites *qa = [self queryFavoritesFor:a suites:suites];
+	[qa.defaults setObject:@[@{@"name": @"Users", @"query": @"SELECT * FROM users"}] forKey:@"queryFavorites"];
+	NSArray *locks = @[@{@"name": @"Locks", @"query": @"SELECT * FROM pg_locks"}];
+	XCTAssertTrue([qa.postgresStore setItems:locks error:NULL]);
+	[self createAccount:a];
+	XCTAssertFalse(a.service.syncQueryFavorites, @"off until chosen");
+	XCTAssertEqual([self liveItemsOfKind:@"queryfavorite"], 0u);
+
+	// The pane's checkbox switches them on
+	SPSyncPreferencePane *pane = [[SPSyncPreferencePane alloc] initWithService:a.service];
+	(void)[pane preferencePaneView];
+	[pane updateFromService];
+	XCTAssertTrue([self button:pane.syncQueryFavoritesCheckbox shows:YES]);
+	XCTAssertEqual(pane.syncQueryFavoritesCheckbox.state, NSControlStateValueOff);
+	pane.syncQueryFavoritesCheckbox.state = NSControlStateValueOn;
+	[pane changeWhatSyncs:pane.syncQueryFavoritesCheckbox];
+	XCTAssertTrue([self waitUntil:^BOOL{ return a.service.syncQueryFavorites && a.service.status == SPSyncStatusIdle && [self liveItemsOfKind:@"queryfavorite"] == 2; } timeout:30],
+	              @"%lu items", (unsigned long)[self liveItemsOfKind:@"queryfavorite"]);
+	XCTAssertEqual(pane.syncQueryFavoritesCheckbox.state, NSControlStateValueOn);
+
+	// Another Mac takes the account's choice and gets both lists; its open Query tabs are told
+	SPServiceMac *b = [self macWithSection:nil];
+	SPSyncAppQueryFavorites *qb = [self queryFavoritesFor:b suites:suites];
+	__block NSUInteger mysqlNotes = 0;
+	id observer = [[NSNotificationCenter defaultCenter] addObserverForName:@"QueryFavoritesHaveBeenUpdatedNotification" object:qb queue:nil usingBlock:^(NSNotification *note) { mysqlNotes++; }];
+	XCTAssertNil([self signIn:b password:@"pw"]);
+	[self waitForPasses:1 of:b.service];
+	[[NSNotificationCenter defaultCenter] removeObserver:observer];
+	XCTAssertTrue(b.service.syncQueryFavorites);
+	XCTAssertEqualObjects([qb.defaults arrayForKey:@"queryFavorites"], (@[@{@"name": @"Users", @"query": @"SELECT * FROM users"}]));
+	XCTAssertEqualObjects(qb.postgresStore.items, locks);
+	XCTAssertEqual(mysqlNotes, 1u);
+
+	// A favorite added here (as Save Query to Favorites… does: the preference only) is sent on its own
+	b.service.periodicInterval = 0;
+	b.service.debounceInterval = 0.2;
+	[b.service start];
+	[self spin:0.5];
+	NSUInteger passes = b.service.completedPassCount;
+	[qb.defaults setObject:@[@{@"name": @"Users", @"query": @"SELECT * FROM users"}, @{@"name": @"New", @"query": @"SELECT 2"}] forKey:@"queryFavorites"];
+	[self waitForPasses:passes + 1 of:b.service];
+	XCTAssertEqual([self liveItemsOfKind:@"queryfavorite"], 3u);
+	[self syncNow:a.service];
+	XCTAssertEqualObjects([qa.defaults arrayForKey:@"queryFavorites"], [qb.defaults arrayForKey:@"queryFavorites"]);
+
+	// Sync's own write isn't taken for an edit here: no pass follows it
+	passes = b.service.completedPassCount;
+	[self spin:1.0];
+	XCTAssertEqual(b.service.completedPassCount, passes);
+
+	[b.service stop];
+	for (NSString *suite in suites) [[NSUserDefaults standardUserDefaults] removePersistentDomainForName:suite];
 }
 
 @end

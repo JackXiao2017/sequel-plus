@@ -35,6 +35,8 @@ __attribute__((visibility("default")))
 @property (nonatomic) long long accountVersion;
 @property (nonatomic) BOOL syncPasswords;
 @property (nonatomic) BOOL syncQueryScripts;
+/// The account's settings.syncQueryFavorites as last synced (or as chosen here): query favorites sync while on.
+@property (nonatomic) BOOL syncQueryFavorites;
 @property (nonatomic) BOOL firstSyncDone;
 @property (nonatomic) long long lastSyncAt; // ms since 1970
 @property (nonatomic, copy, nullable) NSString *lastError;

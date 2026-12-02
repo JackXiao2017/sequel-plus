@@ -56,6 +56,7 @@ __attribute__((visibility("default")))
 @property (nonatomic, strong, readonly) NSButton *favoritesAndPasswordsRadio;
 @property (nonatomic, strong, readonly) NSTextField *modeDescriptionLabel;
 @property (nonatomic, strong, readonly) NSButton *syncQueryScriptsCheckbox;
+@property (nonatomic, strong, readonly) NSButton *syncQueryFavoritesCheckbox;
 /// Auto sync: Every minute … Every day, Off (shown while signed in).
 @property (nonatomic, strong, readonly) NSPopUpButton *autoSyncPopUp;
 @property (nonatomic, strong, readonly) NSTextField *autoSyncNoteLabel;

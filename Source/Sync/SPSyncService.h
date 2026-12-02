@@ -16,7 +16,7 @@
 #import "SPSyncEngine.h"
 
 @class SPSSHDefaultKeys;
-@class SPKeychain, SPQueryScriptStore;
+@class SPKeychain, SPQueryScriptStore, SPSyncAppQueryFavorites;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -57,6 +57,8 @@ __attribute__((visibility("default")))
 @property (nonatomic, copy) NSString *serverURL;
 @property (nonatomic, readonly) BOOL syncPasswords;
 @property (nonatomic, readonly) BOOL syncQueryScripts;
+/// The account's settings.syncQueryFavorites: the Query tabs' favorites (MySQL's global ones, PostgreSQL's) sync.
+@property (nonatomic, readonly) BOOL syncQueryFavorites;
 /// Favorites whose Keychain items this build couldn't read silently ("Favorites and passwords"): no password is
 /// synced for them until re-entered (renaming one leaves its Keychain item behind under the old name).
 @property (nonatomic, readonly) NSArray<NSString *> *unreadableFavoriteNames;
@@ -81,6 +83,7 @@ __attribute__((visibility("default")))
 - (void)completePasswordResetWithEmail:(NSString *)email code:(NSString *)code newPassword:(NSString *)password deferringFirstPass:(BOOL)defer completion:(nullable void (^)(NSError *_Nullable error))completion;
 /// Ends awaitingChoice: applies the choice (as -setSyncPasswords:syncQueryScripts:completion:, which runs the pass).
 - (void)confirmChoiceWithSyncPasswords:(BOOL)syncPasswords syncQueryScripts:(BOOL)syncQueryScripts completion:(nullable void (^)(NSError *_Nullable error))completion;
+- (void)confirmChoiceWithSyncPasswords:(BOOL)syncPasswords syncQueryScripts:(BOOL)syncQueryScripts syncQueryFavorites:(BOOL)syncQueryFavorites completion:(nullable void (^)(NSError *_Nullable error))completion;
 /// Confirms the account's current choice (what syncPasswords / syncQueryScripts show): ends awaitingChoice and syncs.
 - (void)confirmAccountChoiceWithCompletion:(nullable void (^)(NSError *_Nullable error))completion;
 /// Signed in with defer and the choice not confirmed yet (persisted: still so after a relaunch): no pass runs and no
@@ -97,6 +100,8 @@ __attribute__((visibility("default")))
 /// SPKeychain there); off writes them back to the Keychain first (an error, and nothing changed, when some can't be).
 /// Then syncs; completion gets the pass's error.
 - (void)setSyncPasswords:(BOOL)syncPasswords syncQueryScripts:(BOOL)syncQueryScripts completion:(nullable void (^)(NSError *_Nullable error))completion;
+/// The same with query favorites (the two-choice calls keep syncQueryFavorites as it is).
+- (void)setSyncPasswords:(BOOL)syncPasswords syncQueryScripts:(BOOL)syncQueryScripts syncQueryFavorites:(BOOL)syncQueryFavorites completion:(nullable void (^)(NSError *_Nullable error))completion;
 
 /// "Read from Keychain": reads the Keychain items of unreadableFavoriteNames on the main thread with the Keychain's
 /// normal UI (the person can allow access) and stores what was read in the sync store through the password router —
@@ -165,6 +170,8 @@ __attribute__((visibility("default")))
 @property (nonatomic, strong) SPKeychain *keychain;
 /// nil: query scripts aren't synced by this instance. The app's: +[SPQueryScriptStore sharedStore].
 @property (nonatomic, strong, nullable) SPQueryScriptStore *queryScriptStore;
+/// nil: query favorites aren't synced by this instance. The app's: +[SPSyncAppQueryFavorites appQueryFavorites]. Set before signing in.
+@property (nonatomic, strong, nullable) SPSyncAppQueryFavorites *queryFavorites;
 /// The Default Keys list (Settings ▸ SSH Keys) shared with the account while passwords sync; nil: not shared.
 /// sharedService uses +[SPSSHDefaultKeys sharedKeys]. Set before signing in.
 @property (nonatomic, strong, nullable) SPSSHDefaultKeys *defaultKeys;

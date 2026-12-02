@@ -65,6 +65,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 @property (nonatomic, readwrite, nullable) NSString *email;
 @property (nonatomic, readwrite) BOOL syncPasswords;
 @property (nonatomic, readwrite) BOOL syncQueryScripts;
+@property (nonatomic, readwrite) BOOL syncQueryFavorites;
 @property (nonatomic, readwrite) NSArray<NSString *> *unreadableFavoriteNames;
 @property (nonatomic, readwrite) BOOL paused;
 @property (nonatomic, readwrite, getter=isSignedIn) BOOL signedIn;
@@ -123,6 +124,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 		shared = [[self alloc] initWithDirectory:directory credentialStore:[[SPSyncKeychainCredentialStore alloc] init]
 		                               transport:nil favorites:[[SPSyncFavoritesControllerStore alloc] init]];
 		shared.queryScriptStore = [SPQueryScriptStore sharedStore];
+		shared.queryFavorites = [SPSyncAppQueryFavorites appQueryFavorites];
 		shared.settingsDefaults = [NSUserDefaults standardUserDefaults];
 		shared.defaultKeys = [SPSSHDefaultKeys sharedKeys];
 	});
@@ -266,21 +268,31 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 
 - (void)confirmAccountChoiceWithCompletion:(void (^)(NSError *))completion
 {
-	[self confirmChoiceWithSyncPasswords:self.syncPasswords syncQueryScripts:self.syncQueryScripts completion:completion];
+	[self confirmChoiceWithSyncPasswords:self.syncPasswords syncQueryScripts:self.syncQueryScripts syncQueryFavorites:self.syncQueryFavorites completion:completion];
 }
 
 - (void)confirmChoiceWithSyncPasswords:(BOOL)syncPasswords syncQueryScripts:(BOOL)syncQueryScripts completion:(void (^)(NSError *))completion
 {
+	[self confirmChoiceWithSyncPasswords:syncPasswords syncQueryScripts:syncQueryScripts syncQueryFavorites:self.syncQueryFavorites completion:completion];
+}
+
+- (void)confirmChoiceWithSyncPasswords:(BOOL)syncPasswords syncQueryScripts:(BOOL)syncQueryScripts syncQueryFavorites:(BOOL)syncQueryFavorites completion:(void (^)(NSError *))completion
+{
 	self.awaitingChoice = NO;
-	[self setSyncPasswords:syncPasswords syncQueryScripts:syncQueryScripts completion:completion];
+	[self setSyncPasswords:syncPasswords syncQueryScripts:syncQueryScripts syncQueryFavorites:syncQueryFavorites completion:completion];
 }
 
 - (void)setSyncPasswords:(BOOL)syncPasswords syncQueryScripts:(BOOL)syncQueryScripts completion:(void (^)(NSError *))completion
 {
+	[self setSyncPasswords:syncPasswords syncQueryScripts:syncQueryScripts syncQueryFavorites:self.syncQueryFavorites completion:completion];
+}
+
+- (void)setSyncPasswords:(BOOL)syncPasswords syncQueryScripts:(BOOL)syncQueryScripts syncQueryFavorites:(BOOL)syncQueryFavorites completion:(void (^)(NSError *))completion
+{
 	self.awaitingChoice = NO; // a choice was made: its pass runs below, automatic sync resumes
 	dispatch_async(_queue, ^{
 		NSError *error = nil;
-		[self queue_setSyncPasswords:syncPasswords syncQueryScripts:syncQueryScripts error:&error];
+		[self queue_setSyncPasswords:syncPasswords syncQueryScripts:syncQueryScripts syncQueryFavorites:syncQueryFavorites error:&error];
 		[self queue_publish];
 		dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(error); });
 	});
@@ -403,7 +415,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 - (void)queue_beginPendingChoice
 {
 	if (!_state) return;
-	if (!_state.pendingChoice) _state.pendingChoice = @{@"syncPasswords": @(_state.syncPasswords), @"syncQueryScripts": @(_state.syncQueryScripts)};
+	if (!_state.pendingChoice) _state.pendingChoice = @{@"syncPasswords": @(_state.syncPasswords), @"syncQueryScripts": @(_state.syncQueryScripts), @"syncQueryFavorites": @(_state.syncQueryFavorites)};
 	[_state save:NULL];
 }
 
@@ -439,8 +451,11 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	}
 	if (!found) return;
 	NSDictionary *base = _state.items[SPSyncSettingsItemID][@"base"];
-	if ([base isKindOfClass:[NSDictionary class]] && ([base[@"syncPasswords"] boolValue] != _state.syncPasswords || [base[@"syncQueryScripts"] boolValue] != _state.syncQueryScripts)) return;
-	_state.pendingChoice = @{@"syncPasswords": @([found[@"syncPasswords"] boolValue]), @"syncQueryScripts": @([found[@"syncQueryScripts"] boolValue])};
+	BOOL favoritesChangedHere = [base isKindOfClass:[NSDictionary class]] && base[@"syncQueryFavorites"] && [base[@"syncQueryFavorites"] boolValue] != _state.syncQueryFavorites;
+	if ([base isKindOfClass:[NSDictionary class]] && ([base[@"syncPasswords"] boolValue] != _state.syncPasswords || [base[@"syncQueryScripts"] boolValue] != _state.syncQueryScripts || favoritesChangedHere)) return;
+	// An account whose settings don't have syncQueryFavorites yet (written by an app without it) shows this Mac's choice
+	BOOL favorites = found[@"syncQueryFavorites"] ? [found[@"syncQueryFavorites"] boolValue] : _state.syncQueryFavorites;
+	_state.pendingChoice = @{@"syncPasswords": @([found[@"syncPasswords"] boolValue]), @"syncQueryScripts": @([found[@"syncQueryScripts"] boolValue]), @"syncQueryFavorites": @(favorites)};
 	_state.items[SPSyncSettingsItemID] = @{@"kind": SPSyncKindSettings, @"version": @(version), @"base": found};
 	[_state save:NULL];
 }
@@ -566,6 +581,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 			}
 			state.syncPasswords = previous.syncPasswords;
 			state.syncQueryScripts = previous.syncQueryScripts;
+			state.syncQueryFavorites = previous.syncQueryFavorites;
 			state.keychainCleanupPending = previous.keychainCleanupPending;
 		}
 	}
@@ -602,6 +618,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	_appStore = [[SPSyncAppStore alloc] initWithFavorites:_favorites scriptStore:self.queryScriptStore];
 	_appStore.keychain = self.keychain;
 	_appStore.defaultKeys = self.defaultKeys;
+	_appStore.queryFavorites = self.queryFavorites;
 	SPSyncPasswordRouter *router = (sameState && _router) ? _router : [[SPSyncPasswordRouter alloc] initWithState:state];
 	router.secretsDidChange = ^{ [weakSelf scheduleStateSave]; };
 	if (_routerInstalled && router != _router) [SPKeychain setRouter:router];
@@ -661,7 +678,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	[self queue_useAPI:api state:state vaultKey:vaultKey email:SPSyncStringOrNil(credentials[@"email"]) ?: state.email restoring:YES];
 }
 
-- (void)queue_setSyncPasswords:(BOOL)syncPasswords syncQueryScripts:(BOOL)syncQueryScripts error:(NSError **)error
+- (void)queue_setSyncPasswords:(BOOL)syncPasswords syncQueryScripts:(BOOL)syncQueryScripts syncQueryFavorites:(BOOL)syncQueryFavorites error:(NSError **)error
 {
 	if (!_engine) {
 		if (error) *error = SPSyncServiceError(NSLocalizedString(@"Not signed in to sync.", @"sync: not signed in"));
@@ -683,6 +700,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 		_state.syncPasswords = NO;
 	}
 	_state.syncQueryScripts = syncQueryScripts;
+	_state.syncQueryFavorites = syncQueryFavorites;
 	[_state save:NULL];
 	[self queue_runPassManual:YES error:error];
 }
@@ -923,6 +941,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 		s[@"awaitingChoice"] = @(pending != nil);
 		s[@"syncPasswords"] = @(pending ? [pending[@"syncPasswords"] boolValue] : state.syncPasswords);
 		s[@"syncQueryScripts"] = @(pending ? [pending[@"syncQueryScripts"] boolValue] : state.syncQueryScripts);
+		s[@"syncQueryFavorites"] = @(pending && pending[@"syncQueryFavorites"] ? [pending[@"syncQueryFavorites"] boolValue] : state.syncQueryFavorites);
 		s[@"paused"] = @(state.paused);
 		s[@"localPending"] = @(state.localChangesPending);
 		s[@"needsSignIn"] = @(state.needsSignIn);
@@ -957,6 +976,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	self.email = s[@"email"];
 	self.syncPasswords = [s[@"syncPasswords"] boolValue];
 	self.syncQueryScripts = [s[@"syncQueryScripts"] boolValue];
+	self.syncQueryFavorites = [s[@"syncQueryFavorites"] boolValue];
 	self.paused = [s[@"paused"] boolValue];
 	self.localChangesPending = [s[@"localPending"] boolValue];
 	self.lastSyncDate = s[@"lastSyncAt"] ? [NSDate dateWithTimeIntervalSince1970:[s[@"lastSyncAt"] longLongValue] / 1000.0] : nil;
@@ -1081,6 +1101,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(favoritesDidSave:) name:SPFavoritesDidSaveNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(queryScriptDidSave:) name:SPQueryScriptDidSaveNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(defaultKeysDidChange:) name:SPSSHDefaultKeysDidChangeNotification object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(queryFavoritesDidChange:) name:SPSyncQueryFavoritesDidChangeNotification object:nil];
 	[self scheduleAutoCheck];
 	// The launch pass, after the restored status reached the main thread: when a check is due or changes made here
 	// weren't sent
@@ -1104,6 +1125,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	[[NSNotificationCenter defaultCenter] removeObserver:self name:SPFavoritesDidSaveNotification object:nil];
 	[[NSNotificationCenter defaultCenter] removeObserver:self name:SPQueryScriptDidSaveNotification object:nil];
 	[[NSNotificationCenter defaultCenter] removeObserver:self name:SPSSHDefaultKeysDidChangeNotification object:nil];
+	[[NSNotificationCenter defaultCenter] removeObserver:self name:SPSyncQueryFavoritesDidChangeNotification object:nil];
 }
 
 /// Persists that something was saved here (sent at the next launch if the app quits first). On the queue, so a save
@@ -1134,6 +1156,13 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 - (void)defaultKeysDidChange:(NSNotification *)notification
 {
 	if (!self.defaultKeys || notification.object != self.defaultKeys || !self.syncPasswords) return;
+	[self favoritesDidSave:notification];
+}
+
+/// A query favorite was added, edited, removed or moved here: sent like a favorites save while query favorites sync.
+- (void)queryFavoritesDidChange:(NSNotification *)notification
+{
+	if (!self.queryFavorites || notification.object != self.queryFavorites || !self.syncQueryFavorites) return;
 	[self favoritesDidSave:notification];
 }
 

@@ -11,7 +11,7 @@
 #import <Foundation/Foundation.h>
 #import "SPSyncEngine.h"
 
-@class SPSyncPasswordRouter, SPKeychain, SPQueryScriptStore, SPSSHDefaultKeys;
+@class SPSyncPasswordRouter, SPKeychain, SPQueryScriptStore, SPSSHDefaultKeys, SPPostgresQueryStore;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -20,6 +20,26 @@ __attribute__((visibility("default")))
 @interface SPSyncFavoritesControllerStore : NSObject <SPSyncLocalStore>
 /// Writes the in-memory favorites before a pass (the engine backs up the file before destructive writes).
 - (void)prepareForSync;
+@end
+
+/// The Query tabs' favorites lists sync reads and writes: MySQL's global favorites (the queryFavorites preference;
+/// favorites saved in a .spf file aren't synced) and PostgreSQL's (SPPostgresQueryStore). A write posts what the open
+/// Query tabs reload on (SPQueryFavoritesHaveBeenUpdatedNotification, the store's change notification). Callable on
+/// any thread: the PostgreSQL store is used on the main thread.
+/// Posted (main thread, object: the SPSyncAppQueryFavorites) when a list it syncs was changed here, not by sync.
+extern __attribute__((visibility("default"))) NSString * const SPSyncQueryFavoritesDidChangeNotification;
+
+__attribute__((visibility("default")))
+@interface SPSyncAppQueryFavorites : NSObject
+/// The app's: standard user defaults and +[SPPostgresQueryStore sharedFavoritesStore].
++ (instancetype)appQueryFavorites;
+/// Either may be nil: that engine's favorites aren't synced.
+- (instancetype)initWithDefaults:(nullable NSUserDefaults *)defaults postgresStore:(nullable SPPostgresQueryStore *)postgresStore;
+@property (nonatomic, strong, readonly, nullable) NSUserDefaults *defaults;
+@property (nonatomic, strong, readonly, nullable) SPPostgresQueryStore *postgresStore;
+/// "mysql" / "postgresql": the list, each {name, query}; nil when it isn't synced or its file can't be read.
+- (nullable NSArray<NSDictionary *> *)queryFavoritesForEngine:(NSString *)engine;
+- (BOOL)applyQueryFavorites:(NSArray<NSDictionary *> *)favorites forEngine:(NSString *)engine ifUnchangedSince:(NSArray<NSDictionary *> *)readFavorites;
 @end
 
 __attribute__((visibility("default")))
@@ -40,6 +60,8 @@ __attribute__((visibility("default")))
 @property (atomic, strong, nullable) SPKeychain *keychain;
 /// The Default Keys list shared with the account (nil: not shared).
 @property (atomic, strong, nullable) SPSSHDefaultKeys *defaultKeys;
+/// The query favorites synced while the account's settings say so (nil: none).
+@property (atomic, strong, nullable) SPSyncAppQueryFavorites *queryFavorites;
 
 /// Calls the base store's -prepareForSync when it has one.
 - (void)prepareForSync;

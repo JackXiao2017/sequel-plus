@@ -28,6 +28,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// The next request answers with this status and server error code (once), whatever the route.
 - (void)failNextRequestWithStatus:(NSInteger)status error:(NSString *)error message:(NSString *)message;
 
+/// Kinds a PUT is refused for with 400 invalid-request, as a server that doesn't know them yet does.
+@property (atomic, copy) NSSet<NSString *> *refusedKinds;
+
 /// "METHOD /path" of every request received (query string not included).
 @property (nonatomic, readonly) NSArray<NSString *> *requestLog;
 /// Every NSURLRequest received.

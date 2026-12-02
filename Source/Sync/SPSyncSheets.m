@@ -364,11 +364,13 @@ static __weak NSView *SPSyncPromptView;
 	NSButton *favoritesOnly = [NSButton radioButtonWithTitle:NSLocalizedString(@"Favorites only", @"sync: favorites only radio") target:sheet action:@selector(choiceChanged:)];
 	NSButton *withPasswords = [NSButton radioButtonWithTitle:NSLocalizedString(@"Favorites and passwords", @"sync: favorites and passwords radio") target:sheet action:@selector(choiceChanged:)];
 	NSButton *scripts = [NSButton checkboxWithTitle:NSLocalizedString(@"Sync query scripts", @"sync: sync query scripts checkbox") target:nil action:nil];
+	NSButton *queryFavorites = [NSButton checkboxWithTitle:NSLocalizedString(@"Sync query favorites", @"sync: sync query favorites checkbox") target:nil action:nil];
 	favoritesOnly.state = service.syncPasswords ? NSControlStateValueOff : NSControlStateValueOn;
 	withPasswords.state = service.syncPasswords ? NSControlStateValueOn : NSControlStateValueOff;
 	scripts.state = service.syncQueryScripts ? NSControlStateValueOn : NSControlStateValueOff;
+	queryFavorites.state = service.syncQueryFavorites ? NSControlStateValueOn : NSControlStateValueOff;
 
-	NSArray *views = @[favoritesOnly, SPSyncWrappingLabel([self favoritesOnlyWarning], YES), withPasswords, SPSyncWrappingLabel([self favoritesAndPasswordsWarning], YES), scripts];
+	NSArray *views = @[favoritesOnly, SPSyncWrappingLabel([self favoritesOnlyWarning], YES), withPasswords, SPSyncWrappingLabel([self favoritesAndPasswordsWarning], YES), scripts, queryFavorites];
 	for (NSView *view in views) [stack insertArrangedSubview:view atIndex:index++];
 	[stack setCustomSpacing:4 afterView:favoritesOnly];
 	[stack setCustomSpacing:4 afterView:withPasswords];
@@ -378,8 +380,9 @@ static __weak NSView *SPSyncPromptView;
 		sheet.onClose = ^(BOOL ok) {
 			BOOL passwords = ok ? withPasswords.state == NSControlStateValueOn : service.syncPasswords;
 			BOOL syncScripts = ok ? scripts.state == NSControlStateValueOn : service.syncQueryScripts;
+			BOOL syncQueryFavorites = ok ? queryFavorites.state == NSControlStateValueOn : service.syncQueryFavorites;
 			dispatch_async(dispatch_get_main_queue(), ^{
-				[service confirmChoiceWithSyncPasswords:passwords syncQueryScripts:syncScripts completion:^(NSError *error) {
+				[service confirmChoiceWithSyncPasswords:passwords syncQueryScripts:syncScripts syncQueryFavorites:syncQueryFavorites completion:^(NSError *error) {
 					if (error && window.visible) {
 						NSAlert *alert = [[NSAlert alloc] init];
 						alert.alertStyle = NSAlertStyleWarning;
@@ -395,8 +398,9 @@ static __weak NSView *SPSyncPromptView;
 		sheet.action = ^(SPSyncFormSheet *s, void (^done)(NSError *)) {
 			BOOL passwords = withPasswords.state == NSControlStateValueOn;
 			BOOL syncScripts = scripts.state == NSControlStateValueOn;
-			if (passwords == service.syncPasswords && syncScripts == service.syncQueryScripts) { done(nil); return; }
-			[service setSyncPasswords:passwords syncQueryScripts:syncScripts completion:done];
+			BOOL syncQueryFavorites = queryFavorites.state == NSControlStateValueOn;
+			if (passwords == service.syncPasswords && syncScripts == service.syncQueryScripts && syncQueryFavorites == service.syncQueryFavorites) { done(nil); return; }
+			[service setSyncPasswords:passwords syncQueryScripts:syncScripts syncQueryFavorites:syncQueryFavorites completion:done];
 		};
 		sheet.onClose = ^(BOOL ok) { if (completion) completion(); };
 	}

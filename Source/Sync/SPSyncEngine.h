@@ -19,6 +19,7 @@ extern __attribute__((visibility("default"))) NSString * const SPSyncLayoutItemI
 extern __attribute__((visibility("default"))) NSString * const SPSyncKindConnection;
 extern __attribute__((visibility("default"))) NSString * const SPSyncKindKeyFile;
 extern __attribute__((visibility("default"))) NSString * const SPSyncKindQueryScript;
+extern __attribute__((visibility("default"))) NSString * const SPSyncKindQueryFavorite;
 extern __attribute__((visibility("default"))) NSString * const SPSyncKindSettings;
 extern __attribute__((visibility("default"))) NSString * const SPSyncKindLayout;
 
@@ -81,6 +82,14 @@ __attribute__((visibility("default")))
 - (nullable NSString *)scriptKeyForLocalKey:(NSString *)localKey;
 /// When the script was last edited (ms since 1970; its file's modification time). Not implemented / 0 = "now".
 - (long long)scriptEditedAtForKey:(NSString *)key;
+
+/// Query favorites (the Query tab's Favorites menu), per engine ("mysql", "postgresql"): a store implementing both takes
+/// part while the account's settings.syncQueryFavorites is on (one queryfavorite item per favorite). Called on the
+/// engine's thread.
+/// The engine's favorites in order, each {name, query, …}; nil = can't be read now (its items are left alone).
+- (nullable NSArray<NSDictionary *> *)queryFavoritesForEngine:(NSString *)engine;
+/// Writes the engine's list unless it changed since readFavorites was read (NO: it did; nothing written).
+- (BOOL)applyQueryFavorites:(NSArray<NSDictionary *> *)favorites forEngine:(NSString *)engine ifUnchangedSince:(NSArray<NSDictionary *> *)readFavorites;
 
 @end
 

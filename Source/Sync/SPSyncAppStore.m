@@ -10,6 +10,9 @@
 #import "SPFavoritesController.h"
 #import "SPQueryScriptStore.h"
 #import "SPSSHDefaultKeys.h"
+#import "SPSyncQueryFavorites.h"
+#import "SPPostgresQueryStore.h"
+#import "SPConstants.h"
 
 @implementation SPSyncFavoritesControllerStore
 
@@ -41,6 +44,97 @@
 @end
 
 #pragma mark -
+
+static void SPSyncOnMain(void (^block)(void))
+{
+	if ([NSThread isMainThread]) block(); else dispatch_sync(dispatch_get_main_queue(), block);
+}
+
+NSString * const SPSyncQueryFavoritesDidChangeNotification = @"SPSyncQueryFavoritesDidChangeNotification";
+
+static void *SPSyncQueryFavoritesKVOContext = &SPSyncQueryFavoritesKVOContext;
+
+@implementation SPSyncAppQueryFavorites
+{
+	BOOL _writing; // main thread: sync is writing a list (its change isn't a local edit)
+}
+
++ (instancetype)appQueryFavorites
+{
+	return [[self alloc] initWithDefaults:[NSUserDefaults standardUserDefaults] postgresStore:[SPPostgresQueryStore sharedFavoritesStore]];
+}
+
+- (instancetype)initWithDefaults:(NSUserDefaults *)defaults postgresStore:(SPPostgresQueryStore *)postgresStore
+{
+	if ((self = [super init])) {
+		_defaults = defaults;
+		_postgresStore = postgresStore;
+		// Every writer of the MySQL list (the favorites manager, Save Query to Favorites…, a .spf import) sets the preference
+		[_defaults addObserver:self forKeyPath:SPQueryFavorites options:0 context:SPSyncQueryFavoritesKVOContext];
+		if (_postgresStore) [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(postgresStoreDidChange:) name:SPPostgresQueryStoreDidChangeNotification object:_postgresStore];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_defaults removeObserver:self forKeyPath:SPQueryFavorites context:SPSyncQueryFavoritesKVOContext];
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
+{
+	if (context != SPSyncQueryFavoritesKVOContext) { [super observeValueForKeyPath:keyPath ofObject:object change:change context:context]; return; }
+	[self listDidChange];
+}
+
+- (void)postgresStoreDidChange:(NSNotification *)notification { [self listDidChange]; }
+
+- (void)listDidChange
+{
+	void (^post)(void) = ^{
+		if (self->_writing) return;
+		[[NSNotificationCenter defaultCenter] postNotificationName:SPSyncQueryFavoritesDidChangeNotification object:self];
+	};
+	if ([NSThread isMainThread]) post(); else dispatch_async(dispatch_get_main_queue(), post);
+}
+
+- (NSArray<NSDictionary *> *)queryFavoritesForEngine:(NSString *)engine
+{
+	__block NSArray *list = nil;
+	if ([engine isEqualToString:SPSyncQueryFavoriteEngineMySQL] && _defaults) {
+		SPSyncOnMain(^{ list = [self->_defaults arrayForKey:SPQueryFavorites] ?: @[]; });
+	} else if ([engine isEqualToString:SPSyncQueryFavoriteEnginePostgreSQL] && _postgresStore) {
+		SPSyncOnMain(^{
+			NSArray *items = self->_postgresStore.items;
+			list = self->_postgresStore.lastLoadError ? nil : (items ?: @[]); // a file it can't read is left alone
+		});
+	}
+	return list;
+}
+
+- (BOOL)applyQueryFavorites:(NSArray<NSDictionary *> *)favorites forEngine:(NSString *)engine ifUnchangedSince:(NSArray<NSDictionary *> *)readFavorites
+{
+	__block BOOL written = NO;
+	SPSyncOnMain(^{
+		NSArray *current = [self queryFavoritesForEngine:engine];
+		if (!current || ![current isEqualToArray:readFavorites ?: @[]]) return;
+		self->_writing = YES;
+		if ([engine isEqualToString:SPSyncQueryFavoriteEngineMySQL]) {
+			[self->_defaults setObject:favorites forKey:SPQueryFavorites];
+			[[NSNotificationCenter defaultCenter] postNotificationName:SPQueryFavoritesHaveBeenUpdatedNotification object:self];
+			written = YES;
+		} else {
+			NSError *error = nil;
+			written = [self->_postgresStore setItems:favorites error:&error]; // posts the store's change notification
+			if (!written) NSLog(@"Sync couldn't save the PostgreSQL query favorites: %@", error.localizedDescription);
+		}
+		self->_writing = NO;
+	});
+	return written;
+}
+
+@end
 
 static NSString *const SPSyncAppMySQLPrefix = @"mysql:";
 static NSString *const SPSyncAppPostgresPrefix = @"postgresql:";
@@ -198,5 +292,15 @@ static NSString *const SPSyncAppPostgresPrefix = @"postgresql:";
 }
 
 - (long long)scriptEditedAtForKey:(NSString *)key { return [_scriptStore editedAtForKey:key]; }
+
+#pragma mark Query favorites
+
+- (NSArray<NSDictionary *> *)queryFavoritesForEngine:(NSString *)engine { return [self.queryFavorites queryFavoritesForEngine:engine]; }
+
+- (BOOL)applyQueryFavorites:(NSArray<NSDictionary *> *)favorites forEngine:(NSString *)engine ifUnchangedSince:(NSArray<NSDictionary *> *)readFavorites
+{
+	SPSyncAppQueryFavorites *queryFavorites = self.queryFavorites;
+	return queryFavorites ? [queryFavorites applyQueryFavorites:favorites forEngine:engine ifUnchangedSince:readFavorites] : NO;
+}
 
 @end

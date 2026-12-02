@@ -19,6 +19,7 @@
 #import "SPSyncEngine.h"
 #import "SPSyncKeyFiles.h"
 #import "SPSyncQueryScripts.h"
+#import "SPSyncQueryFavorites.h"
 #import "SPSyncAPI.h"
 #import "SPSyncCrypto.h"
 #import "SPSyncMerge.h"
@@ -30,6 +31,7 @@ NSString * const SPSyncLayoutItemID = @"00000000-0000-4000-8000-000000000002";
 NSString * const SPSyncKindConnection = @"connection";
 NSString * const SPSyncKindKeyFile = @"keyfile";
 NSString * const SPSyncKindQueryScript = @"queryscript";
+NSString * const SPSyncKindQueryFavorite = @"queryfavorite";
 NSString * const SPSyncKindSettings = @"settings";
 NSString * const SPSyncKindLayout = @"layout";
 
@@ -151,9 +153,10 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 @property (nonatomic, copy) NSString *kind;
 @property (nonatomic, copy) NSDictionary *payload; // nil = DELETE
 @property (nonatomic) long long ifMatch;
-/// Sent only while the server's settings say syncQueryScripts == NO (scripts-off deletions): never a tombstone another
-/// device could take for an emptied script. Otherwise skipped; the next round or pass plans it again.
-@property (nonatomic) BOOL requiresScriptsOff;
+/// Sent only while the server's settings say this setting (syncQueryScripts, syncQueryFavorites) is NO (switched-off
+/// deletions): never a tombstone another device could take for an emptied script or a removed favorite. Otherwise
+/// skipped; the next round or pass plans it again.
+@property (nonatomic, copy) NSString *requiresSettingOff;
 @end
 @implementation SPSyncPush
 @end
@@ -169,7 +172,7 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *localRemovals; // item id → name, deleted from the account because removed here
 @property (nonatomic) NSUInteger localCount;
 @property (nonatomic) NSUInteger accountCount; // the account's live (and frozen) favorites as this plan sees them
-@property (nonatomic) BOOL syncPasswords, syncQueryScripts;
+@property (nonatomic) BOOL syncPasswords, syncQueryScripts, syncQueryFavorites;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *secretsToApply; // localKey → secrets
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *favoriteForLocalKey;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *keyIDByPath; // key file path → keyfile item id
@@ -203,6 +206,7 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	NSUInteger _undecryptable;
 	NSMutableDictionary<NSString *, NSString *> *_localKeyIDByPath; // this plan: local key path → keyfile item id
 	SPSyncQueryScripts *_scripts; // nil: the store doesn't keep query scripts
+	SPSyncQueryFavorites *_queryFavorites; // nil: the store doesn't keep query favorites
 	// This pass's answers to the deletion guards: favorites kept here although deleted elsewhere (put back in the account
 	// as local edits), and favorites removed here that are restored from the account (no deletion sent).
 	NSMutableSet<NSString *> *_keptIDs, *_restoreIDs;
@@ -218,6 +222,7 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	if ((self = [super init])) {
 		_api = api; _state = state; _vaultKey = [vaultKey copy]; _store = localStore; _backups = backups; _delegate = delegate;
 		if ([SPSyncQueryScripts storeSyncsScripts:localStore]) _scripts = [[SPSyncQueryScripts alloc] initWithStore:localStore backups:backups];
+		if ([SPSyncQueryFavorites storeSyncsQueryFavorites:localStore]) _queryFavorites = [[SPSyncQueryFavorites alloc] initWithStore:localStore backups:backups];
 	}
 	return self;
 }
@@ -382,6 +387,7 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 		[removedOutThisPass addObjectsFromArray:plan.localRemovals.allKeys];
 		_state.syncPasswords = plan.syncPasswords;
 		_state.syncQueryScripts = plan.syncQueryScripts;
+		_state.syncQueryFavorites = plan.syncQueryFavorites;
 		[_state.itemIDByLocalKey setDictionary:plan.itemIDByLocalKey];
 		if (_keyFiles) {
 			[_state.itemIDByKeyPath setDictionary:plan.keyIDByPath ?: @{}];
@@ -402,6 +408,7 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 			}
 		}
 		if (_scripts) [self planQueryScriptsInto:plan remote:remote mergeBase:mergeBase];
+		if (_queryFavorites) [self planQueryFavoritesInto:plan remote:remote mergeBase:mergeBase];
 		for (NSString *itemID in plan.drops) [self forgetItem:itemID mergeBase:mergeBase localRef:localRef];
 		for (NSString *itemID in plan.merged) {
 			SPSyncRemoteItem *r = remote[itemID];
@@ -465,6 +472,8 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	}
 	if ([r.kind isEqualToString:SPSyncKindQueryScript] && (![payload[@"connection"] isKindOfClass:[NSString class]]
 	    || (payload[@"text"] && ![payload[@"text"] isKindOfClass:[NSString class]]))) return r;
+	if ([r.kind isEqualToString:SPSyncKindQueryFavorite] && (![payload[@"engine"] isKindOfClass:[NSString class]]
+	    || ![payload[@"name"] isKindOfClass:[NSString class]] || ![payload[@"query"] isKindOfClass:[NSString class]])) return r;
 	r.payload = payload;
 	r.status = SPSyncRemoteLive;
 	return r;
@@ -505,7 +514,8 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 				[seen addObject:itemID];
 				if (r.status == SPSyncRemoteUndecryptable) { _undecryptable++; firstBad = MIN(firstBad, r.version); }
 				BOOL handled = [r.kind isEqualToString:SPSyncKindConnection] || [r.kind isEqualToString:SPSyncKindLayout] || [r.kind isEqualToString:SPSyncKindSettings]
-					|| (_keyFiles && [r.kind isEqualToString:SPSyncKindKeyFile]) || (_scripts && [r.kind isEqualToString:SPSyncKindQueryScript]);
+					|| (_keyFiles && [r.kind isEqualToString:SPSyncKindKeyFile]) || (_scripts && [r.kind isEqualToString:SPSyncKindQueryScript])
+					|| (_queryFavorites && [r.kind isEqualToString:SPSyncKindQueryFavorite]);
 				if (handled) {
 					remote[itemID] = r;
 				} else if (r.status == SPSyncRemoteLive) { // kept for a client that handles them
@@ -704,21 +714,30 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	// Settings first: syncPasswords decides what the connection payloads carry.
 	{
 		SPSyncRemoteItem *r = remote[SPSyncSettingsItemID];
-		NSDictionary *local = @{@"syncPasswords": @(_state.syncPasswords), @"syncQueryScripts": @(_state.syncQueryScripts)};
+		NSDictionary *local = @{@"syncPasswords": @(_state.syncPasswords), @"syncQueryScripts": @(_state.syncQueryScripts), @"syncQueryFavorites": @(_state.syncQueryFavorites)};
 		NSDictionary *merged = local;
 		if (r.status == SPSyncRemoteLive) {
 			NSDictionary *base = mergeBase[SPSyncSettingsItemID];
 			NSDictionary *b = base ? @{@"syncPasswords": @([base[@"syncPasswords"] boolValue]), @"syncQueryScripts": @([base[@"syncQueryScripts"] boolValue])} : nil;
 			NSDictionary *rv = @{@"syncPasswords": @([r.payload[@"syncPasswords"] boolValue]), @"syncQueryScripts": @([r.payload[@"syncQueryScripts"] boolValue])};
-			merged = [SPSyncMerge mergeFieldsWithBase:b local:local localTimes:nil remote:rv remoteTimes:nil mergedTimes:NULL];
+			merged = [[SPSyncMerge mergeFieldsWithBase:b local:@{@"syncPasswords": local[@"syncPasswords"], @"syncQueryScripts": local[@"syncQueryScripts"]}
+			                                localTimes:nil remote:rv remoteTimes:nil mergedTimes:NULL] mutableCopy];
+			// Newer than the other settings: a side without the key (a base from before it, an app that doesn't know it
+			// rewriting the settings) has no say, so it reads as unchanged
+			id baseFavorites = base[@"syncQueryFavorites"], remoteFavorites = r.payload[@"syncQueryFavorites"];
+			BOOL bv = baseFavorites ? [baseFavorites boolValue] : _state.syncQueryFavorites;
+			BOOL rvf = remoteFavorites ? [remoteFavorites boolValue] : bv;
+			((NSMutableDictionary *)merged)[@"syncQueryFavorites"] = @(rvf != bv ? rvf : _state.syncQueryFavorites);
 		}
 		plan.syncPasswords = [merged[@"syncPasswords"] boolValue];
 		plan.syncQueryScripts = [merged[@"syncQueryScripts"] boolValue];
+		plan.syncQueryFavorites = [merged[@"syncQueryFavorites"] boolValue];
 		if (r.status != SPSyncRemoteUndecryptable) {
 			NSMutableDictionary *payload = r.status == SPSyncRemoteLive ? [r.payload mutableCopy] : [NSMutableDictionary dictionary];
 			payload[@"schema"] = @1;
 			payload[@"syncPasswords"] = @(plan.syncPasswords);
 			payload[@"syncQueryScripts"] = @(plan.syncQueryScripts);
+			payload[@"syncQueryFavorites"] = @(plan.syncQueryFavorites);
 			plan.merged[SPSyncSettingsItemID] = payload;
 			if (r.status != SPSyncRemoteLive || ![payload isEqual:r.payload]) [self plan:plan push:SPSyncSettingsItemID kind:SPSyncKindSettings payload:payload remote:r];
 		}
@@ -997,7 +1016,47 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	}
 	for (NSString *itemID in deletions) {
 		[self plan:plan push:itemID kind:SPSyncKindQueryScript payload:nil remote:remote[itemID]];
-		plan.pushes.lastObject.requiresScriptsOff = !plan.syncQueryScripts;
+		if (!plan.syncQueryScripts) plan.pushes.lastObject.requiresSettingOff = @"syncQueryScripts";
+	}
+}
+
+#pragma mark Query favorites
+
+/// After a round's apply: the queryfavorite items for the Query tabs' favorites lists (see SPSyncQueryFavorites).
+- (void)planQueryFavoritesInto:(SPSyncPlan *)plan remote:(NSDictionary<NSString *, SPSyncRemoteItem *> *)remote mergeBase:(NSDictionary *)mergeBase
+{
+	NSMutableDictionary *payloads = [NSMutableDictionary dictionary], *bases = [NSMutableDictionary dictionary];
+	NSMutableSet *deleted = [NSMutableSet set], *frozen = [NSMutableSet set], *known = [NSMutableSet set];
+	for (NSString *itemID in remote) {
+		SPSyncRemoteItem *r = remote[itemID];
+		if (![r.kind isEqualToString:SPSyncKindQueryFavorite]) continue;
+		[known addObject:itemID];
+		if (r.status == SPSyncRemoteLive) payloads[itemID] = r.payload;
+		else if (r.status == SPSyncRemoteUndecryptable) [frozen addObject:itemID];
+		else [deleted addObject:itemID]; // deleted, or no longer on the server
+	}
+	for (NSString *itemID in _state.items) if ([_state.items[itemID][@"kind"] isEqual:SPSyncKindQueryFavorite]) [known addObject:itemID];
+	for (NSString *itemID in known) if (SPSyncDict(mergeBase[itemID])) bases[itemID] = mergeBase[itemID];
+	NSMutableSet *taken = [NSMutableSet setWithArray:remote.allKeys];
+	[taken addObjectsFromArray:_state.items.allKeys];
+	[taken addObjectsFromArray:plan.itemIDByLocalKey.allValues];
+
+	SPSyncRemoteItem *settings = remote[SPSyncSettingsItemID];
+	id accountValue = settings.status == SPSyncRemoteLive ? settings.payload[@"syncQueryFavorites"] : nil;
+	BOOL accountOff = accountValue && ![accountValue boolValue];
+	SPSyncQueryFavoritesPlan *q = [_queryFavorites planWithOn:plan.syncQueryFavorites accountOff:accountOff remotePayloads:payloads
+	                                               deletedIDs:deleted frozenIDs:frozen knownIDs:known bases:bases takenIDs:taken now:[self now]];
+	[plan.drops unionSet:q.drops];
+	[plan.merged addEntriesFromDictionary:q.merged];
+	NSMutableArray *deletions = [NSMutableArray array];
+	for (NSString *itemID in [q.pushes.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+		id payload = q.pushes[itemID];
+		if ([payload isKindOfClass:[NSDictionary class]]) [self plan:plan push:itemID kind:SPSyncKindQueryFavorite payload:payload remote:remote[itemID]];
+		else [deletions addObject:itemID];
+	}
+	for (NSString *itemID in deletions) {
+		[self plan:plan push:itemID kind:SPSyncKindQueryFavorite payload:nil remote:remote[itemID]];
+		if (!plan.syncQueryFavorites) plan.pushes.lastObject.requiresSettingOff = @"syncQueryFavorites";
 	}
 }
 
@@ -1425,9 +1484,9 @@ static NSString *SPSyncPassphraseKey(NSString *path) { return [@"SSH\n" stringBy
    mergeBase:(NSMutableDictionary *)mergeBase localRef:(NSMutableDictionary *)localRef conflicts:(BOOL *)conflicts error:(NSError **)error
 {
 	for (SPSyncPush *p in pushes) {
-		if (p.requiresScriptsOff) { // settings are pushed first: this sees this round's settings PUT (or its 409)
+		if (p.requiresSettingOff) { // settings are pushed first: this sees this round's settings PUT (or its 409)
 			SPSyncRemoteItem *settings = remote[SPSyncSettingsItemID];
-			if (settings.status != SPSyncRemoteLive || [settings.payload[@"syncQueryScripts"] boolValue]) continue;
+			if (settings.status != SPSyncRemoteLive || [settings.payload[p.requiresSettingOff] boolValue]) continue;
 		}
 		NSError *e = nil;
 		NSDictionary *answer;
@@ -1479,6 +1538,9 @@ static NSString *SPSyncPassphraseKey(NSString *path) { return [@"SSH\n" stringBy
 			remote[p.itemID] = r;
 			*conflicts = YES;
 			continue;
+		}
+		if (e.code == 400 && [p.kind isEqualToString:SPSyncKindQueryFavorite] && [e.userInfo[SPSyncServerErrorKey] isEqual:@"invalid-request"]) {
+			continue; // a server that doesn't take query favorites yet: they wait (nothing recorded), tried again next pass
 		}
 		if (error) *error = e; // vault-reset, bad-refresh, network…: stop; what was pushed is recorded in state
 		return NO;

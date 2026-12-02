@@ -22,7 +22,7 @@
 #import "SPConstants.h"
 
 static const CGFloat SPSyncPaneWidth = 600;
-static const CGFloat SPSyncPaneHeight = 388;
+static const CGFloat SPSyncPaneHeight = 410;
 
 /// Top-down coordinates.
 @interface SPSyncPaneView : NSView
@@ -43,6 +43,7 @@ static const CGFloat SPSyncPaneHeight = 388;
 @property (nonatomic, strong, readwrite) NSButton *favoritesAndPasswordsRadio;
 @property (nonatomic, strong, readwrite) NSTextField *modeDescriptionLabel;
 @property (nonatomic, strong, readwrite) NSButton *syncQueryScriptsCheckbox;
+@property (nonatomic, strong, readwrite) NSButton *syncQueryFavoritesCheckbox;
 @property (nonatomic, strong, readwrite) NSPopUpButton *autoSyncPopUp;
 @property (nonatomic, strong, readwrite) NSTextField *autoSyncNoteLabel;
 @property (nonatomic, strong, readwrite) NSTextField *unreadableLabel;
@@ -156,40 +157,43 @@ static NSTextField *SPSyncSmallWrappingLabel(NSRect frame)
 	self.syncQueryScriptsCheckbox = [NSButton checkboxWithTitle:NSLocalizedString(@"Sync query scripts", @"sync: sync query scripts checkbox") target:self action:@selector(changeWhatSyncs:)];
 	self.syncQueryScriptsCheckbox.frame = NSMakeRect(column, 191, right - column, 18);
 	self.syncQueryScriptsCheckbox.toolTip = NSLocalizedString(@"The Query editor's text of each favorite syncs to your other devices.", @"sync pane: sync query scripts tooltip");
-	for (NSView *v in @[self.favoritesOnlyRadio, self.favoritesAndPasswordsRadio, self.modeDescriptionLabel, self.syncQueryScriptsCheckbox]) [view addSubview:v];
+	self.syncQueryFavoritesCheckbox = [NSButton checkboxWithTitle:NSLocalizedString(@"Sync query favorites", @"sync: sync query favorites checkbox") target:self action:@selector(changeWhatSyncs:)];
+	self.syncQueryFavoritesCheckbox.frame = NSMakeRect(column, 213, right - column, 18);
+	self.syncQueryFavoritesCheckbox.toolTip = NSLocalizedString(@"The Query tab's Favorites menu (MySQL's global favorites and PostgreSQL's) syncs to your other devices. Favorites saved in a .spf file stay in it.", @"sync pane: sync query favorites tooltip");
+	for (NSView *v in @[self.favoritesOnlyRadio, self.favoritesAndPasswordsRadio, self.modeDescriptionLabel, self.syncQueryScriptsCheckbox, self.syncQueryFavoritesCheckbox]) [view addSubview:v];
 
 	// How often other devices' changes are checked
-	_autoSyncLabel = SPSyncLabel(NSLocalizedString(@"Auto sync:", @"sync pane: automatic sync interval label"), NSMakeRect(left, 226, column - left - 8, 17));
+	_autoSyncLabel = SPSyncLabel(NSLocalizedString(@"Auto sync:", @"sync pane: automatic sync interval label"), NSMakeRect(left, 248, column - left - 8, 17));
 	_autoSyncLabel.alignment = NSTextAlignmentRight;
-	self.autoSyncPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(column - 3, 220, 190, 26) pullsDown:NO];
+	self.autoSyncPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(column - 3, 242, 190, 26) pullsDown:NO];
 	for (NSNumber *interval in [SPSyncService autoSyncIntervals]) {
 		[self.autoSyncPopUp addItemWithTitle:[SPSyncPreferencePane titleForAutoSyncInterval:interval.doubleValue]];
 		self.autoSyncPopUp.lastItem.representedObject = interval;
 	}
 	self.autoSyncPopUp.target = self;
 	self.autoSyncPopUp.action = @selector(changeAutoSyncInterval:);
-	self.autoSyncNoteLabel = SPSyncSmallWrappingLabel(NSMakeRect(column, 250, right - column, 30));
+	self.autoSyncNoteLabel = SPSyncSmallWrappingLabel(NSMakeRect(column, 272, right - column, 30));
 	self.autoSyncNoteLabel.stringValue = NSLocalizedString(@"How often this Mac checks for changes from your other devices. Changes made on this Mac are always sent a few seconds after you make them.", @"sync pane: automatic sync interval note");
 	for (NSView *v in @[_autoSyncLabel, self.autoSyncPopUp, self.autoSyncNoteLabel]) [view addSubview:v];
 
 	// Passwords that couldn't be read silently
 	CGFloat readW = 160;
-	self.unreadableLabel = SPSyncSmallWrappingLabel(NSMakeRect(left, 290, right - left - readW - 12, 44));
+	self.unreadableLabel = SPSyncSmallWrappingLabel(NSMakeRect(left, 312, right - left - readW - 12, 44));
 	self.unreadableLabel.textColor = [NSColor labelColor];
-	self.readFromKeychainButton = [self pushButton:NSLocalizedString(@"Read from Keychain", @"sync pane: read unreadable passwords from the keychain button") action:@selector(readFromKeychain:) frame:NSMakeRect(right - readW, 290, readW, buttonH)];
+	self.readFromKeychainButton = [self pushButton:NSLocalizedString(@"Read from Keychain", @"sync pane: read unreadable passwords from the keychain button") action:@selector(readFromKeychain:) frame:NSMakeRect(right - readW, 312, readW, buttonH)];
 	self.readFromKeychainButton.toolTip = NSLocalizedString(@"Reads these passwords from the Keychain (macOS may ask you to allow it) and syncs them.", @"sync pane: read from keychain tooltip");
 	[view addSubview:self.unreadableLabel];
 	[view addSubview:self.readFromKeychainButton];
 
 	// Devices
-	_devicesLabel = SPSyncLabel(NSLocalizedString(@"Devices:", @"sync pane: devices label"), NSMakeRect(left, 340, column - left - 8, 17));
+	_devicesLabel = SPSyncLabel(NSLocalizedString(@"Devices:", @"sync pane: devices label"), NSMakeRect(left, 362, column - left - 8, 17));
 	_devicesLabel.alignment = NSTextAlignmentRight;
 	[view addSubview:_devicesLabel];
 	CGFloat deviceW = 150;
-	self.devicesPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(column, 334, right - column - deviceW - 12, 26) pullsDown:NO];
+	self.devicesPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(column, 356, right - column - deviceW - 12, 26) pullsDown:NO];
 	self.devicesPopUp.target = self;
 	self.devicesPopUp.action = @selector(deviceSelected:);
-	self.signOutDeviceButton = [self pushButton:NSLocalizedString(@"Sign Out Device", @"sync pane: sign out device button") action:@selector(signOutDevice:) frame:NSMakeRect(right - deviceW, 331, deviceW, buttonH)];
+	self.signOutDeviceButton = [self pushButton:NSLocalizedString(@"Sign Out Device", @"sync pane: sign out device button") action:@selector(signOutDevice:) frame:NSMakeRect(right - deviceW, 353, deviceW, buttonH)];
 	self.signOutDeviceButton.toolTip = NSLocalizedString(@"Signs the selected device out of sync. It keeps its favorites and has to sign in again to sync.", @"sync pane: sign out device tooltip");
 	[view addSubview:self.devicesPopUp];
 	[view addSubview:self.signOutDeviceButton];
@@ -315,7 +319,7 @@ static NSTextField *SPSyncSmallWrappingLabel(NSRect frame)
 	BOOL canChoose = signedIn && !needsSignIn && !_applyingChoice;
 	_separator.hidden = !showChoice;
 	_whatSyncsLabel.hidden = !showChoice;
-	for (NSButton *b in @[self.favoritesOnlyRadio, self.favoritesAndPasswordsRadio, self.syncQueryScriptsCheckbox]) {
+	for (NSButton *b in @[self.favoritesOnlyRadio, self.favoritesAndPasswordsRadio, self.syncQueryScriptsCheckbox, self.syncQueryFavoritesCheckbox]) {
 		b.hidden = !showChoice;
 		b.enabled = canChoose;
 	}
@@ -324,6 +328,7 @@ static NSTextField *SPSyncSmallWrappingLabel(NSRect frame)
 		self.favoritesOnlyRadio.state = service.syncPasswords ? NSControlStateValueOff : NSControlStateValueOn;
 		self.favoritesAndPasswordsRadio.state = service.syncPasswords ? NSControlStateValueOn : NSControlStateValueOff;
 		self.syncQueryScriptsCheckbox.state = service.syncQueryScripts ? NSControlStateValueOn : NSControlStateValueOff;
+		self.syncQueryFavoritesCheckbox.state = service.syncQueryFavorites ? NSControlStateValueOn : NSControlStateValueOff;
 	}
 	[self updateModeDescription];
 
@@ -535,8 +540,9 @@ static NSTextField *SPSyncSmallWrappingLabel(NSRect frame)
 	if (!service.signedIn || _applyingChoice) return;
 	BOOL passwords = self.favoritesAndPasswordsRadio.state == NSControlStateValueOn;
 	BOOL scripts = self.syncQueryScriptsCheckbox.state == NSControlStateValueOn;
+	BOOL queryFavorites = self.syncQueryFavoritesCheckbox.state == NSControlStateValueOn;
 	[self updateModeDescription];
-	if (passwords == service.syncPasswords && scripts == service.syncQueryScripts) return;
+	if (passwords == service.syncPasswords && scripts == service.syncQueryScripts && queryFavorites == service.syncQueryFavorites) return;
 
 	_applyingChoice = YES;
 	[self updateFromService];
@@ -546,8 +552,8 @@ static NSTextField *SPSyncSmallWrappingLabel(NSRect frame)
 		if (error) [self showError:error title:NSLocalizedString(@"What syncs couldn't be changed", @"sync pane: change what syncs failed")];
 	};
 	// Right after a deferred sign-in the choice made here is the confirmation: syncing starts with it
-	if (service.awaitingChoice) [service confirmChoiceWithSyncPasswords:passwords syncQueryScripts:scripts completion:finished];
-	else [service setSyncPasswords:passwords syncQueryScripts:scripts completion:finished];
+	if (service.awaitingChoice) [service confirmChoiceWithSyncPasswords:passwords syncQueryScripts:scripts syncQueryFavorites:queryFavorites completion:finished];
+	else [service setSyncPasswords:passwords syncQueryScripts:scripts syncQueryFavorites:queryFavorites completion:finished];
 }
 
 - (IBAction)readFromKeychain:(id)sender
