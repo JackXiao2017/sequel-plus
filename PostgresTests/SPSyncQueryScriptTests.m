@@ -553,4 +553,60 @@
 	XCTAssertEqualObjects(textView.string, @"six");
 }
 
+#pragma mark - Turned off and on again elsewhere
+
+- (void)testScriptsTurnedOffAndOnElsewhereWhileThisMacDidntSyncAreKept
+{
+	SPScriptsMac *a = [self macWithFavorites:@[[self mysqlFavorite]]];
+	[self saveScript:@"select 1" on:a editedAt:1700000005000];
+	[self sync:a];
+	SPScriptsMac *b = [self macWithFavorites:nil];
+	[self sync:b];
+	XCTAssertEqualObjects([self scriptOf:b], @"select 1");
+	b.state.syncQueryScripts = NO;
+	[self sync:b];
+	XCTAssertEqual([self liveItemIDsOfKind:@"queryscript"].count, 0u);
+	// A third device turns scripts on again; a hasn't synced since
+	SPScriptsMac *c = [self macWithFavorites:nil];
+	[self sync:c];
+	XCTAssertFalse(c.state.syncQueryScripts);
+	c.state.syncQueryScripts = YES;
+	[self sync:c];
+
+	[self sync:a];
+	XCTAssertEqualObjects([self scriptOf:a], @"select 1", @"the removals from turning scripts off don't empty a's script");
+	XCTAssertEqual([self liveItemIDsOfKind:@"queryscript"].count, 1u);
+	[self sync:c];
+	XCTAssertEqualObjects([self scriptOf:c], @"select 1");
+	[self sync:a];
+	XCTAssertEqual([self liveItemIDsOfKind:@"queryscript"].count, 1u);
+}
+
+- (void)testAnEpochChangeWithNothingDeletedKeepsTheScriptAndAnEmptyingHere
+{
+	SPScriptsMac *a = [self macWithFavorites:@[[self mysqlFavorite]]];
+	[self saveScript:@"select 1" on:a editedAt:1700000005000];
+	[self sync:a];
+	[self sync:a];
+	NSArray *ids = [self liveItemIDsOfKind:@"queryscript"];
+	XCTAssertEqual(ids.count, 1u);
+	XCTAssertNotNil(a.state.scriptsEpoch);
+	// An older build rewrites the settings without the epochs
+	NSDictionary *item = _server.itemsByID[SPSyncSettingsItemID];
+	NSData *json = [NSJSONSerialization dataWithJSONObject:@{@"schema": @1, @"syncPasswords": @NO, @"syncQueryScripts": @YES} options:0 error:NULL];
+	NSString *ciphertext = [SPSyncCrypto encryptPayload:json vaultKey:_vaultKey itemID:SPSyncSettingsItemID kind:@"settings"];
+	[self onBackground:^{
+		NSError *e = nil;
+		XCTAssertNotNil([[self otherDeviceAPI] putItemWithID:SPSyncSettingsItemID kind:@"settings" ciphertext:ciphertext ifMatch:[item[@"version"] longLongValue] error:&e], @"%@", e);
+	}];
+	[self sync:a];
+	XCTAssertEqualObjects([self scriptOf:a], @"select 1");
+	XCTAssertEqualObjects([self liveItemIDsOfKind:@"queryscript"], ids, @"the same item, nothing doubled");
+	// Then emptied here: the item goes
+	[self saveScript:@"" on:a editedAt:1700000009000];
+	[self sync:a];
+	XCTAssertEqual([self liveItemIDsOfKind:@"queryscript"].count, 0u);
+	XCTAssertEqualObjects([self scriptOf:a] ?: @"", @"");
+}
+
 @end

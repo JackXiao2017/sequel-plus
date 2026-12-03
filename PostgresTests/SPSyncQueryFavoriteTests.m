@@ -553,4 +553,251 @@ static NSDictionary *F(NSString *name, NSString *query) { return @{@"name": name
 	XCTAssertEqualObjects([self list:tablet engine:@"mysql"], [self list:mac engine:@"mysql"]);
 }
 
+#pragma mark - Turned off and on again elsewhere (settings epochs)
+
+- (NSDictionary *)settingsPayload { return [self serverPayload:SPSyncSettingsItemID]; }
+
+/// Writes the settings item as another device does (call on a background thread, with an API signed in beforehand).
+- (void)putSettings:(NSDictionary *)payload api:(SPSyncAPI *)api
+{
+	NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:NULL];
+	NSString *ciphertext = [SPSyncCrypto encryptPayload:json vaultKey:_vaultKey itemID:SPSyncSettingsItemID kind:@"settings"];
+	NSError *e = nil;
+	XCTAssertNotNil([api putItemWithID:SPSyncSettingsItemID kind:@"settings" ciphertext:ciphertext ifMatch:[_server.itemsByID[SPSyncSettingsItemID][@"version"] longLongValue] error:&e], @"%@", e);
+}
+
+static BOOL SPIsLowercaseUUID(id value)
+{
+	return [value isKindOfClass:[NSString class]] && [value length] == 36 && [[value lowercaseString] isEqualToString:value] && [[NSUUID alloc] initWithUUIDString:value];
+}
+
+- (void)testTurnedOffAndOnElsewhereWhileThisMacDidntSyncItKeepsItsFavorites
+{
+	SPQueryFavoritesMac *a = [self macWithMySQL:@[F(@"A", @"SELECT 1"), F(@"B", @"SELECT 2")] postgres:nil];
+	[self sync:a];
+	SPQueryFavoritesMac *b = [self macWithMySQL:nil postgres:nil];
+	[self sync:b];
+	XCTAssertEqual([self list:b engine:@"mysql"].count, 2u);
+	b.state.syncQueryFavorites = NO;
+	[self sync:b];
+	XCTAssertEqual([self liveFavoriteIDs].count, 0u);
+	// A third device with no favorites turns them on again; a hasn't synced since
+	SPQueryFavoritesMac *c = [self macWithMySQL:nil postgres:nil];
+	[self sync:c];
+	XCTAssertFalse(c.state.syncQueryFavorites);
+	c.state.syncQueryFavorites = YES;
+	[self sync:c];
+
+	[self sync:a];
+	NSArray *expected = @[@"A=SELECT 1", @"B=SELECT 2"];
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], expected, @"the removals from turning them off don't delete a's favorites");
+	XCTAssertEqual([self liveFavoriteIDs].count, 2u);
+	[self sync:c];
+	XCTAssertEqualObjects([self list:c engine:@"mysql"], expected);
+	[self sync:a];
+	[self sync:c];
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], expected);
+	XCTAssertEqualObjects([self list:c engine:@"mysql"], expected);
+	XCTAssertEqual([self liveFavoriteIDs].count, 2u);
+}
+
+- (void)testTheSettingsCarryANewEpochEachTimeItIsTurnedOn
+{
+	SPQueryFavoritesMac *a = [self macWithMySQL:@[F(@"A", @"SELECT 1")] postgres:nil];
+	[self sync:a];
+	NSString *first = [self settingsPayload][@"queryFavoritesEpoch"];
+	XCTAssertTrue(SPIsLowercaseUUID(first), @"%@", first);
+	XCTAssertFalse([[self settingsPayload].allKeys containsObject:@"queryScriptsEpoch"], @"off: the key is left out, not null");
+
+	a.state.syncQueryScripts = YES; // another settings change keeps it
+	[self sync:a];
+	XCTAssertEqualObjects([self settingsPayload][@"queryFavoritesEpoch"], first);
+	NSString *scripts = [self settingsPayload][@"queryScriptsEpoch"];
+	XCTAssertTrue(SPIsLowercaseUUID(scripts), @"%@", scripts);
+
+	a.state.syncQueryFavorites = NO;
+	[self sync:a];
+	XCTAssertFalse([[self settingsPayload].allKeys containsObject:@"queryFavoritesEpoch"]);
+	XCTAssertEqualObjects([self settingsPayload][@"queryScriptsEpoch"], scripts);
+
+	a.state.syncQueryFavorites = YES;
+	[self sync:a];
+	NSString *second = [self settingsPayload][@"queryFavoritesEpoch"];
+	XCTAssertTrue(SPIsLowercaseUUID(second), @"%@", second);
+	XCTAssertNotEqualObjects(second, first);
+	// A quiet pass doesn't change it
+	[self sync:a];
+	XCTAssertEqualObjects([self settingsPayload][@"queryFavoritesEpoch"], second);
+}
+
+- (void)testAMacWritingOverANewerAccountKeepsItsEpoch
+{
+	SPQueryFavoritesMac *a = [self macWithMySQL:@[F(@"A", @"SELECT 1")] postgres:nil];
+	[self sync:a];
+	SPSyncAPI *tablet = [self signedInAPI];
+	// While a writes its settings, the tablet turned favorites off and on again: a's PUT meets a 409
+	SPSyncTransport inner = [_server transport];
+	__block BOOL injected = NO;
+	__weak SPSyncQueryFavoriteTests *weakSelf = self;
+	SPSyncTransport hooked = ^(NSURLRequest *request, void (^completion)(NSHTTPURLResponse *, NSData *, NSError *)) {
+		if (!injected && [request.HTTPMethod isEqualToString:@"PUT"] && [request.URL.path hasSuffix:SPSyncSettingsItemID]) {
+			injected = YES;
+			[weakSelf putSettings:@{@"schema": @1, @"syncPasswords": @NO, @"syncQueryScripts": @NO, @"syncQueryFavorites": @YES,
+			                        @"queryFavoritesEpoch": @"0b7c3a0e-5f1d-4d6e-9a43-1f2e3d4c5b6a", @"tabletOnly": @"kept"} api:tablet];
+		}
+		inner(request, completion);
+	};
+	SPSyncAPI *hookedAPI = [[SPSyncAPI alloc] initWithBaseURL:[NSURL URLWithString:@"http://127.0.0.1:8080"] transport:hooked];
+	[self onBackground:^{ NSError *e = nil; XCTAssertNotNil([hookedAPI signInWithEmail:@"a@b.c" authKey:@"AK" deviceName:@"Mac" error:&e], @"%@", e); }];
+	SPSyncEngine *hookedEngine = [[SPSyncEngine alloc] initWithAPI:hookedAPI state:a.state vaultKey:_vaultKey localStore:a.store
+	                                                       backups:[[SPSyncBackups alloc] initWithDirectory:a.backupsDir] delegate:nil];
+	hookedEngine.clock = a.engine.clock;
+
+	a.state.syncQueryScripts = YES;
+	__block BOOL ok = NO; __block NSError *err = nil;
+	[self onBackground:^{ NSError *e = nil; ok = [hookedEngine syncOnce:&e]; err = e; }];
+	XCTAssertTrue(ok, @"%@", err);
+	XCTAssertTrue(injected);
+	NSDictionary *settings = [self settingsPayload];
+	XCTAssertEqualObjects(settings[@"syncQueryScripts"], @YES);
+	XCTAssertEqualObjects(settings[@"queryFavoritesEpoch"], @"0b7c3a0e-5f1d-4d6e-9a43-1f2e3d4c5b6a", @"the account's newer epoch, from the 409");
+	XCTAssertEqualObjects(settings[@"tabletOnly"], @"kept", @"keys this Mac doesn't know survive");
+	XCTAssertTrue(SPIsLowercaseUUID(settings[@"queryScriptsEpoch"]));
+	XCTAssertEqualObjects(a.state.scriptsEpoch, settings[@"queryScriptsEpoch"], @"made here: this Mac's bases are agreed under it");
+	XCTAssertNotEqualObjects(a.state.favoritesEpoch, settings[@"queryFavoritesEpoch"], @"kept from the account: the next pass drops the older bases");
+	[self sync:a];
+	XCTAssertEqualObjects(a.state.favoritesEpoch, settings[@"queryFavoritesEpoch"]);
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], @[@"A=SELECT 1"]);
+	XCTAssertEqual([self liveFavoriteIDs].count, 1u);
+}
+
+- (void)testAnAccountAndAStateWithoutEpochsKeepTheirBasesUntilItIsTurnedOffAndOnElsewhere
+{
+	SPQueryFavoritesMac *a = [self macWithMySQL:@[F(@"A", @"SELECT 1"), F(@"B", @"SELECT 2")] postgres:nil];
+	[self sync:a];
+	[self sync:a];
+	NSArray *ids = [self liveFavoriteIDs];
+	XCTAssertEqual(ids.count, 2u);
+	// Settings written by a build before epochs, and a state from before them
+	SPSyncAPI *older = [self signedInAPI];
+	[self onBackground:^{ [self putSettings:@{@"schema": @1, @"syncPasswords": @NO, @"syncQueryScripts": @NO, @"syncQueryFavorites": @YES} api:older]; }];
+	a.state.favoritesEpoch = nil;
+	NSUInteger start = _server.requestLog.count;
+	[self sync:a];
+	for (NSString *line in [_server.requestLog subarrayWithRange:NSMakeRange(start, _server.requestLog.count - start)]) {
+		XCTAssertFalse([line hasPrefix:@"PUT"] || [line hasPrefix:@"DELETE"], @"nothing is planned again: %@", line);
+	}
+	XCTAssertFalse([[self settingsPayload].allKeys containsObject:@"queryFavoritesEpoch"], @"staying on keeps the account's none");
+	NSUInteger based = 0;
+	for (NSString *itemID in ids) if ([a.state.items[itemID][@"base"] isKindOfClass:[NSDictionary class]]) based++;
+	XCTAssertEqual(based, 2u);
+
+	// Another device turns them off and on again: a plans afresh once, nothing doubled
+	SPQueryFavoritesMac *b = [self macWithMySQL:nil postgres:nil];
+	[self sync:b];
+	b.state.syncQueryFavorites = NO;
+	[self sync:b];
+	b.state.syncQueryFavorites = YES;
+	[self sync:b];
+	[self sync:a];
+	[self sync:b];
+	[self sync:a];
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], (@[@"A=SELECT 1", @"B=SELECT 2"]));
+	XCTAssertEqualObjects([self list:b engine:@"mysql"], (@[@"A=SELECT 1", @"B=SELECT 2"]));
+	XCTAssertEqual([self liveFavoriteIDs].count, 2u);
+}
+
+- (void)testAnEpochChangeWithNothingDeletedNeitherDoublesNorLosesAnEditMadeHere
+{
+	SPQueryFavoritesMac *a = [self macWithMySQL:@[F(@"A", @"SELECT 1"), F(@"B", @"SELECT 2")] postgres:nil];
+	[self sync:a];
+	[self sync:a];
+	NSArray *ids = [self liveFavoriteIDs];
+	XCTAssertNotNil(a.state.favoritesEpoch);
+	// An older build rewrites the settings without the epochs; the items stay live and unchanged
+	SPSyncAPI *older = [self signedInAPI];
+	[self onBackground:^{ [self putSettings:@{@"schema": @1, @"syncPasswords": @NO, @"syncQueryScripts": @NO, @"syncQueryFavorites": @YES} api:older]; }];
+	// Meanwhile a edits, renames and removes here
+	[self setList:@[F(@"A", @"SELECT 10"), F(@"Bee", @"SELECT 2")] engine:@"mysql" on:a];
+	[self sync:a];
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], (@[@"A=SELECT 10", @"Bee=SELECT 2"]));
+	XCTAssertEqualObjects([self liveFavoriteIDs], ids, @"the same items, nothing doubled");
+	SPQueryFavoritesMac *b = [self macWithMySQL:nil postgres:nil];
+	[self sync:b];
+	XCTAssertEqualObjects([self list:b engine:@"mysql"], (@[@"A=SELECT 10", @"Bee=SELECT 2"]));
+}
+
+- (void)testAnOffThatOnlyCameInA409NeitherDeletesTheListNorIsTakenAsThisMacsEpoch
+{
+	SPQueryFavoritesMac *a = [self macWithMySQL:@[F(@"A", @"SELECT 1")] postgres:nil];
+	[self sync:a];
+	[self sync:a];
+	NSString *epoch = a.state.favoritesEpoch;
+	XCTAssertNotNil(epoch);
+	SPSyncAPI *tablet = [self signedInAPI];
+	// While a writes its settings, the tablet turns favorites off: their items go, and a's PUT meets a 409
+	SPSyncTransport inner = [_server transport];
+	__block BOOL injected = NO;
+	__weak SPSyncQueryFavoriteTests *weakSelf = self;
+	SPSyncTransport hooked = ^(NSURLRequest *request, void (^completion)(NSHTTPURLResponse *, NSData *, NSError *)) {
+		SPSyncQueryFavoriteTests *me = weakSelf;
+		if (me && !injected && [request.HTTPMethod isEqualToString:@"PUT"] && [request.URL.path hasSuffix:SPSyncSettingsItemID]) {
+			injected = YES;
+			[me putSettings:@{@"schema": @1, @"syncPasswords": @NO, @"syncQueryScripts": @NO, @"syncQueryFavorites": @NO} api:tablet];
+			for (NSString *itemID in [me liveFavoriteIDs]) {
+				NSError *e = nil;
+				XCTAssertNotNil([tablet deleteItemWithID:itemID ifMatch:[me->_server.itemsByID[itemID][@"version"] longLongValue] error:&e], @"%@", e);
+			}
+		}
+		inner(request, completion);
+	};
+	SPSyncAPI *hookedAPI = [[SPSyncAPI alloc] initWithBaseURL:[NSURL URLWithString:@"http://127.0.0.1:8080"] transport:hooked];
+	[self onBackground:^{ NSError *e = nil; XCTAssertNotNil([hookedAPI signInWithEmail:@"a@b.c" authKey:@"AK" deviceName:@"Mac" error:&e], @"%@", e); }];
+	SPSyncEngine *hookedEngine = [[SPSyncEngine alloc] initWithAPI:hookedAPI state:a.state vaultKey:_vaultKey localStore:a.store
+	                                                       backups:[[SPSyncBackups alloc] initWithDirectory:a.backupsDir] delegate:nil];
+	hookedEngine.clock = a.engine.clock;
+	a.state.syncQueryScripts = YES;
+	__block BOOL ok = NO; __block NSError *err = nil;
+	[self onBackground:^{ NSError *e = nil; ok = [hookedEngine syncOnce:&e]; err = e; }];
+	XCTAssertTrue(ok, @"%@", err);
+	XCTAssertTrue(injected);
+	XCTAssertFalse(a.state.syncQueryFavorites, @"the account's off wins: it changed there, not here");
+	XCTAssertFalse([[self settingsPayload].allKeys containsObject:@"queryFavoritesEpoch"]);
+	XCTAssertEqualObjects(a.state.favoritesEpoch, epoch, @"not taken from what a wrote");
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], @[@"A=SELECT 1"]);
+	// On again elsewhere: a's favorite goes back up, once
+	SPQueryFavoritesMac *c = [self macWithMySQL:nil postgres:nil];
+	[self sync:c];
+	c.state.syncQueryFavorites = YES;
+	[self sync:c];
+	[self sync:a];
+	[self sync:c];
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], @[@"A=SELECT 1"]);
+	XCTAssertEqualObjects([self list:c engine:@"mysql"], @[@"A=SELECT 1"]);
+	XCTAssertEqual([self liveFavoriteIDs].count, 1u);
+}
+
+- (void)testReEnabledElsewhereWithTheSameFavoritesUnderNewIDsIsntDoubledHere
+{
+	SPQueryFavoritesMac *a = [self macWithMySQL:@[F(@"A", @"SELECT 1"), F(@"B", @"SELECT 2"), F(@"D", @"SELECT 4")] postgres:nil];
+	[self sync:a];
+	SPQueryFavoritesMac *b = [self macWithMySQL:nil postgres:nil];
+	[self sync:b];
+	b.state.syncQueryFavorites = NO;
+	[self sync:b];
+	// b has A and B only (D removed while off), then turns them on again: new items for the same favorites
+	[self setList:@[F(@"A", @"SELECT 1"), F(@"B", @"SELECT 2")] engine:@"mysql" on:b];
+	b.state.syncQueryFavorites = YES;
+	[self sync:b];
+	XCTAssertEqual([self liveFavoriteIDs].count, 2u);
+	[self sync:a];
+	NSArray *expected = @[@"A=SELECT 1", @"B=SELECT 2", @"D=SELECT 4"];
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], expected, @"paired with b's new items, and D (only here now) kept");
+	XCTAssertEqual([self liveFavoriteIDs].count, 3u);
+	[self sync:b];
+	XCTAssertEqualObjects([self list:b engine:@"mysql"], expected);
+	[self sync:a];
+	XCTAssertEqual([self liveFavoriteIDs].count, 3u);
+}
+
 @end

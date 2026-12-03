@@ -124,6 +124,18 @@ static NSDictionary *SPSyncMergeSecretsOf(NSDictionary *payload, BOOL syncPasswo
 
 static NSString *SPSyncNewItemID(void) { return [[[NSUUID UUID] UUIDString] lowercaseString]; }
 
+/// A settings epoch (queryScriptsEpoch / queryFavoritesEpoch) as stored: a non-empty string, else none.
+static NSString *SPSyncEpochOf(id value) { return ([value isKindOfClass:[NSString class]] && [value length]) ? value : nil; }
+
+/// The epoch to write for a setting: none while off; on in the account (current) too: the account's (none in an account
+/// from before epochs); turned on: a new one.
+static void SPSyncSetEpoch(NSMutableDictionary *payload, NSString *key, NSString *setting, BOOL on, NSDictionary *current)
+{
+	NSString *epoch = nil;
+	if (on) epoch = [current[setting] boolValue] ? SPSyncEpochOf(current[key]) : SPSyncNewItemID();
+	if (epoch) payload[key] = epoch; else [payload removeObjectForKey:key];
+}
+
 static NSError *SPSyncEngineError(NSInteger code, NSString *message)
 {
 	return [NSError errorWithDomain:SPSyncErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey: message}];
@@ -210,6 +222,7 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	// This pass's answers to the deletion guards: favorites kept here although deleted elsewhere (put back in the account
 	// as local edits), and favorites removed here that are restored from the account (no deletion sent).
 	NSMutableSet<NSString *> *_keptIDs, *_restoreIDs;
+	NSDictionary *_settingsAtPassStart; // the settings item's base as this pass found it (this Mac's last synced settings)
 }
 
 @synthesize clock = _clock;
@@ -268,6 +281,8 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	long long pulledVersion = 0;
 	NSMutableDictionary *otherKinds = [NSMutableDictionary dictionary];
 	if (![self pullInto:&remote otherKinds:otherKinds accountVersion:&pulledVersion error:error]) return NO;
+	_settingsAtPassStart = SPSyncDict(_state.items[SPSyncSettingsItemID][@"base"]);
+	[self forgetBasesOfOldEpochsIn:remote];
 
 	NSMutableDictionary<NSString *, NSDictionary *> *mergeBase = [NSMutableDictionary dictionary];
 	for (NSString *itemID in _state.items) {
@@ -434,6 +449,54 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	_state.firstSyncDone = YES;
 	_state.lastSyncAt = [self now];
 	return YES;
+}
+
+/// With the account's settings (this pull's, else the stored ones: the remote view starts from the bases) syncing query
+/// scripts or favorites under another epoch than this Mac's bases were agreed under, they were turned off and on again
+/// since this Mac last synced: the deletions turning them off made are in the account, and with the old bases they would
+/// read as removals made on purpose. So the bases of the items that aren't live any more go (nothing is deleted on the
+/// server): this Mac's scripts and favorites they stood for are planned as new and go up again, or pair by content with
+/// what the account has now. An item still live kept its base: it outlived the switch (an older build rewriting the
+/// settings without the epochs changes them with nothing deleted), so it merges as before and an edit here isn't doubled.
+- (void)forgetBasesOfOldEpochsIn:(NSDictionary<NSString *, SPSyncRemoteItem *> *)remote
+{
+	SPSyncRemoteItem *settings = remote[SPSyncSettingsItemID];
+	if (settings.status != SPSyncRemoteLive) return;
+	NSDictionary *account = settings.payload;
+	NSString *scripts = SPSyncEpochOf(account[@"queryScriptsEpoch"]), *favorites = SPSyncEpochOf(account[@"queryFavoritesEpoch"]);
+	BOOL forgetScripts = [account[@"syncQueryScripts"] boolValue] && !SPSyncSame(scripts, _state.scriptsEpoch);
+	BOOL forgetFavorites = [account[@"syncQueryFavorites"] boolValue] && !SPSyncSame(favorites, _state.favoritesEpoch);
+	if (forgetScripts) {
+		for (NSString *key in _state.itemIDByScriptKey.allKeys) {
+			if (remote[_state.itemIDByScriptKey[key]].status != SPSyncRemoteLive) [_state.itemIDByScriptKey removeObjectForKey:key];
+		}
+		_state.scriptsEpoch = scripts;
+	}
+	if (forgetFavorites) _state.favoritesEpoch = favorites;
+	if (!forgetScripts && !forgetFavorites) return;
+	for (NSString *itemID in _state.items.allKeys) {
+		NSDictionary *entry = _state.items[itemID];
+		BOOL kind = (forgetScripts && [entry[@"kind"] isEqual:SPSyncKindQueryScript]) || (forgetFavorites && [entry[@"kind"] isEqual:SPSyncKindQueryFavorite]);
+		if (!kind || !SPSyncDict(entry[@"base"]) || remote[itemID].status == SPSyncRemoteLive) continue;
+		NSMutableDictionary *forgotten = [entry mutableCopy];
+		[forgotten removeObjectForKey:@"base"];
+		_state.items[itemID] = forgotten;
+	}
+}
+
+/// A settings PUT that landed with an epoch this Mac made (the setting was off in the account it wrote over) while this
+/// Mac's own last sync had the setting off too (so it holds no bases from an earlier on): its bases are agreed under the
+/// new epoch, and its next pass doesn't forget them. Not when only the account had it off (a 409's copy: this Mac never
+/// synced that off, its old bases and the tombstones are still to be reconciled), nor for an epoch kept from the account:
+/// those are dropped at the start of the next pass.
+- (void)adoptEpochsWrittenIn:(NSDictionary *)written over:(NSDictionary *)previous
+{
+	for (NSArray *k in @[@[@"syncQueryScripts", @"queryScriptsEpoch"], @[@"syncQueryFavorites", @"queryFavoritesEpoch"]]) {
+		NSString *setting = k[0];
+		if (![written[setting] boolValue] || [previous[setting] boolValue] || [_settingsAtPassStart[setting] boolValue]) continue;
+		NSString *epoch = SPSyncEpochOf(written[k[1]]);
+		if ([setting isEqualToString:@"syncQueryScripts"]) _state.scriptsEpoch = epoch; else _state.favoritesEpoch = epoch;
+	}
 }
 
 - (void)forgetItem:(NSString *)itemID mergeBase:(NSMutableDictionary *)mergeBase localRef:(NSMutableDictionary *)localRef
@@ -760,6 +823,10 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 			payload[@"syncPasswords"] = @(plan.syncPasswords);
 			payload[@"syncQueryScripts"] = @(plan.syncQueryScripts);
 			payload[@"syncQueryFavorites"] = @(plan.syncQueryFavorites);
+			// Worked out from the account's settings as last read (a 409's copy in a later round), never from this Mac's choice
+			NSDictionary *current = r.status == SPSyncRemoteLive ? r.payload : nil;
+			SPSyncSetEpoch(payload, @"queryScriptsEpoch", @"syncQueryScripts", plan.syncQueryScripts, current);
+			SPSyncSetEpoch(payload, @"queryFavoritesEpoch", @"syncQueryFavorites", plan.syncQueryFavorites, current);
 			plan.merged[SPSyncSettingsItemID] = payload;
 			if (r.status != SPSyncRemoteLive || ![payload isEqual:r.payload]) [self plan:plan push:SPSyncSettingsItemID kind:SPSyncKindSettings payload:payload remote:r];
 		}
@@ -1532,6 +1599,7 @@ static NSString *SPSyncPassphraseKey(NSString *path) { return [@"SSH\n" stringBy
 
 		if (answer) {
 			SPSyncRemoteItem *r = remote[p.itemID] ?: [[SPSyncRemoteItem alloc] init];
+			if (p.payload && [p.kind isEqualToString:SPSyncKindSettings]) [self adoptEpochsWrittenIn:p.payload over:r.status == SPSyncRemoteLive ? r.payload : nil];
 			r.kind = p.kind;
 			remote[p.itemID] = r;
 			if (p.payload) {

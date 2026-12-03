@@ -37,6 +37,11 @@ __attribute__((visibility("default")))
 @property (nonatomic) BOOL syncQueryScripts;
 /// The account's settings.syncQueryFavorites as last synced (or as chosen here): query favorites sync while on.
 @property (nonatomic) BOOL syncQueryFavorites;
+/// The account's settings.queryScriptsEpoch / queryFavoritesEpoch this Mac's queryscript / queryfavorite bases were agreed
+/// under (nil: none, as in an account or a state from before them). Another value in the account: scripts or favorites
+/// were turned off and on again since, and the bases are forgotten before planning (see SPSyncEngine).
+@property (nonatomic, copy, nullable) NSString *scriptsEpoch;
+@property (nonatomic, copy, nullable) NSString *favoritesEpoch;
 @property (nonatomic) BOOL firstSyncDone;
 @property (nonatomic) long long lastSyncAt; // ms since 1970
 @property (nonatomic, copy, nullable) NSString *lastError;

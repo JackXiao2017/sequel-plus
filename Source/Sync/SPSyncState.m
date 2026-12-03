@@ -197,6 +197,8 @@ static BOOL SPSyncWritePrivateFile(NSString *path, NSData *data, NSError **error
 	state.syncPasswords = [d[@"syncPasswords"] boolValue];
 	state.syncQueryScripts = [d[@"syncQueryScripts"] boolValue];
 	state.syncQueryFavorites = [d[@"syncQueryFavorites"] boolValue];
+	state.scriptsEpoch = SPSyncString(d[@"scriptsEpoch"]);
+	state.favoritesEpoch = SPSyncString(d[@"favoritesEpoch"]);
 	state.firstSyncDone = [d[@"firstSyncDone"] boolValue];
 	state.lastSyncAt = [d[@"lastSyncAt"] longLongValue];
 	state.lastError = SPSyncString(d[@"lastError"]);
@@ -238,6 +240,8 @@ static BOOL SPSyncWritePrivateFile(NSString *path, NSData *data, NSError **error
 	d[@"syncPasswords"] = @(_syncPasswords);
 	d[@"syncQueryScripts"] = @(_syncQueryScripts);
 	d[@"syncQueryFavorites"] = @(_syncQueryFavorites);
+	if (_scriptsEpoch) d[@"scriptsEpoch"] = _scriptsEpoch;
+	if (_favoritesEpoch) d[@"favoritesEpoch"] = _favoritesEpoch;
 	d[@"firstSyncDone"] = @(_firstSyncDone);
 	d[@"lastSyncAt"] = @(_lastSyncAt);
 	d[@"paused"] = @(_paused);
