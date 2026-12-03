@@ -24,12 +24,6 @@ static long long SPQFEditedAt(NSDictionary *payload)
 	return [v isKindOfClass:[NSNumber class]] ? [v longLongValue] : 0;
 }
 
-/// The merged fields of a favorite: name, query, position.
-static NSDictionary *SPQFFields(NSDictionary *payload)
-{
-	return @{@"name": SPQFString(payload[@"name"]) ?: @"", @"query": SPQFString(payload[@"query"]) ?: @"", @"order": @(SPQFOrder(payload))};
-}
-
 static BOOL SPQFSameFavorite(NSDictionary *a, NSDictionary *b)
 {
 	return [SPQFString(a[@"name"]) isEqualToString:SPQFString(b[@"name"]) ?: @""] && [SPQFString(a[@"query"]) isEqualToString:SPQFString(b[@"query"]) ?: @""];
@@ -38,7 +32,8 @@ static BOOL SPQFSameFavorite(NSDictionary *a, NSDictionary *b)
 /// One favorite as this round decided it.
 @interface SPQFRecord : NSObject
 @property (nonatomic, copy) NSString *itemID;
-@property (nonatomic, copy) NSDictionary *fields;        // name, query, position (before renumbering)
+@property (nonatomic, copy) NSDictionary *fields;        // name, query
+@property (nonatomic) NSInteger localIndex;              // its index in this Mac's list; -1: not in it
 @property (nonatomic) long long editedAt;
 @property (nonatomic, copy, nullable) NSDictionary *localEntry; // the list's dictionary (its other keys are kept)
 @end
@@ -172,6 +167,11 @@ static BOOL SPQFSameFavorite(NSDictionary *a, NSDictionary *b)
 	NSMutableDictionary<NSString *, NSNumber *> *indexOfID = [NSMutableDictionary dictionary];
 	for (NSNumber *i in idAtIndex) indexOfID[idAtIndex[i]] = i;
 
+	// Name and query merge per favorite; the order is decided for the list as a whole (below).
+	NSDictionary *(^fieldsOf)(NSDictionary *) = ^NSDictionary *(NSDictionary *payload) {
+		return @{@"name": SPQFString(payload[@"name"]) ?: @"", @"query": SPQFString(payload[@"query"]) ?: @""};
+	};
+
 	NSMutableArray<SPQFRecord *> *records = [NSMutableArray array];
 	NSMutableDictionary<NSString *, id> *pushes = [NSMutableDictionary dictionary];
 	NSMutableSet *drops = [NSMutableSet set];
@@ -180,6 +180,7 @@ static BOOL SPQFSameFavorite(NSDictionary *a, NSDictionary *b)
 		SPQFRecord *r = [[SPQFRecord alloc] init];
 		r.itemID = itemID; r.fields = fields; r.editedAt = editedAt;
 		r.localEntry = index ? entries[index.unsignedIntegerValue] : nil;
+		r.localIndex = index ? index.integerValue : -1;
 		[records addObject:r];
 		return r;
 	};
@@ -187,33 +188,31 @@ static BOOL SPQFSameFavorite(NSDictionary *a, NSDictionary *b)
 	for (NSString *itemID in ids) {
 		NSDictionary *base = bases[itemID], *remote = remotePayloads[itemID];
 		NSNumber *index = indexOfID[itemID];
-		NSDictionary *local = index ? @{@"name": entries[index.unsignedIntegerValue][@"name"], @"query": entries[index.unsignedIntegerValue][@"query"], @"order": @(index.doubleValue)} : nil;
+		NSDictionary *local = index ? fieldsOf(entries[index.unsignedIntegerValue]) : nil;
 		if (!base) {
-			if (local) record(itemID, local, SPQFEditedAt(remote) ?: now, index);    // joined: this Mac's place in the list
-			else if (remote) record(itemID, SPQFFields(remote), SPQFEditedAt(remote), nil); // new in the account
+			if (local) record(itemID, local, SPQFEditedAt(remote) ?: now, index);    // joined
+			else if (remote) record(itemID, fieldsOf(remote), SPQFEditedAt(remote), nil); // new in the account
 			else [drops addObject:itemID];
 			continue;
 		}
-		NSDictionary *baseFields = SPQFFields(base);
+		NSDictionary *baseFields = fieldsOf(base);
 		BOOL remoteGone = remote == nil;
 		if (remoteGone && accountOff) remote = base; // gone because the account switched them off: not a removal
-		BOOL remoteChanged = remote && ![SPQFFields(remote) isEqual:baseFields];
 		BOOL localChanged = local && ![local isEqual:baseFields];
-		if (!local) { // removed here
-			// A name or query edit beats a removal; a move doesn't (removing a favorite moves the ones below it)
-			if (remote && !SPQFSameFavorite(remote, base)) record(itemID, SPQFFields(remote), SPQFEditedAt(remote), nil);
+		if (!local) { // removed here: a name or query edit beats it (a move never does)
+			if (remote && !SPQFSameFavorite(remote, base)) record(itemID, fieldsOf(remote), SPQFEditedAt(remote), nil);
 			else if (!remoteGone) pushes[itemID] = [NSNull null];
 			else [drops addObject:itemID];
 			continue;
 		}
-		if (!remote) { // removed in the account
-			if (!SPQFSameFavorite(local, base)) record(itemID, local, now, index); // edited, not just moved: kept
+		if (!remote) { // removed in the account: kept only when its name or query was edited here
+			if (localChanged) record(itemID, local, now, index);
 			else [drops addObject:itemID];
 			continue;
 		}
-		NSDictionary *remoteFields = SPQFFields(remote);
-		NSDictionary *times = @{@"name": @(now), @"query": @(now), @"order": @(now)};
-		NSDictionary *remoteTimes = @{@"name": @(SPQFEditedAt(remote)), @"query": @(SPQFEditedAt(remote)), @"order": @(SPQFEditedAt(remote))};
+		NSDictionary *remoteFields = fieldsOf(remote);
+		NSDictionary *times = @{@"name": @(now), @"query": @(now)};
+		NSDictionary *remoteTimes = @{@"name": @(SPQFEditedAt(remote)), @"query": @(SPQFEditedAt(remote))};
 		NSDictionary *merged = [SPSyncMerge mergeFieldsWithBase:baseFields local:local localTimes:times remote:remoteFields remoteTimes:remoteTimes mergedTimes:NULL];
 		BOOL queryEditedOnBoth = ![local[@"query"] isEqual:baseFields[@"query"]] && ![remoteFields[@"query"] isEqual:baseFields[@"query"]];
 		if (queryEditedOnBoth && ![local[@"query"] isEqual:remoteFields[@"query"]]) {
@@ -227,15 +226,56 @@ static BOOL SPQFSameFavorite(NSDictionary *a, NSDictionary *b)
 		NSString *itemID;
 		do { itemID = [[[NSUUID UUID] UUIDString] lowercaseString]; } while ([taken containsObject:itemID]);
 		[taken addObject:itemID];
-		record(itemID, @{@"name": entries[i][@"name"], @"query": entries[i][@"query"], @"order": @((double)i)}, now, @(i));
+		record(itemID, fieldsOf(entries[i]), now, @(i));
 	}
 
-	// The merged order; positions are renumbered 0…n-1.
-	[records sortUsingComparator:^NSComparisonResult(SPQFRecord *a, SPQFRecord *b) {
-		double pa = [a.fields[@"order"] doubleValue], pb = [b.fields[@"order"] doubleValue];
-		if (pa != pb) return pa < pb ? NSOrderedAscending : NSOrderedDescending;
-		return [a.itemID compare:b.itemID];
+	// The order, for the list as a whole. Only the favorites both sides have, and had when last agreed, tell whether a
+	// side moved something (an add or a removal shifts indexes and numbers without moving anything; another device may
+	// leave gaps or ties). This Mac's order wins when it moved one, else the account's; a favorite the winning order
+	// doesn't have goes after its nearest neighbour above it in its own list.
+	NSArray<NSString *> *(^sortedBy)(NSDictionary<NSString *, NSDictionary *> *) = ^NSArray *(NSDictionary<NSString *, NSDictionary *> *payloads) {
+		NSMutableArray<NSString *> *sorted = [NSMutableArray array];
+		for (NSString *itemID in ids) if (payloads[itemID]) [sorted addObject:itemID];
+		[sorted sortUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+			double oa = SPQFOrder(payloads[a]), ob = SPQFOrder(payloads[b]);
+			if (oa != ob) return oa < ob ? NSOrderedAscending : NSOrderedDescending;
+			return [a compare:b];
+		}];
+		return sorted;
+	};
+	NSMutableDictionary<NSString *, SPQFRecord *> *recordByID = [NSMutableDictionary dictionary];
+	for (SPQFRecord *r in records) recordByID[r.itemID] = r;
+	NSArray<NSString *> *(^only)(NSArray<NSString *> *, NSSet *) = ^NSArray *(NSArray<NSString *> *seq, NSSet *keep) {
+		return [seq filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *itemID, NSDictionary *b) { return [keep containsObject:itemID]; }]];
+	};
+	NSArray<SPQFRecord *> *localRecords = [[records filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"localIndex >= 0"]]
+		sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"localIndex" ascending:YES]]];
+	NSArray<NSString *> *localSeq = [localRecords valueForKey:@"itemID"];
+	NSArray<NSString *> *baseSeq = sortedBy(bases), *remoteSeq = only(sortedBy(remotePayloads), [NSSet setWithArray:recordByID.allKeys]);
+	NSMutableSet *commonLocal = [NSMutableSet setWithArray:localSeq], *commonRemote = [NSMutableSet setWithArray:remoteSeq];
+	[commonLocal intersectSet:[NSSet setWithArray:baseSeq]];
+	[commonRemote intersectSet:[NSSet setWithArray:baseSeq]];
+	BOOL movedHere = ![only(localSeq, commonLocal) isEqualToArray:only(baseSeq, commonLocal)];
+	NSArray<NSString *> *primary = movedHere ? localSeq : remoteSeq, *secondary = movedHere ? remoteSeq : localSeq;
+	NSMutableArray<NSString *> *finalIDs = [primary mutableCopy];
+	NSMutableSet *placed = [NSMutableSet setWithArray:primary];
+	[secondary enumerateObjectsUsingBlock:^(NSString *itemID, NSUInteger i, BOOL *stop) {
+		if ([placed containsObject:itemID]) return;
+		NSUInteger at = 0;
+		for (NSInteger j = (NSInteger)i - 1; j >= 0; j--) {
+			NSUInteger k = [finalIDs indexOfObject:secondary[j]];
+			if (k != NSNotFound) { at = k + 1; break; }
+		}
+		[finalIDs insertObject:itemID atIndex:at];
+		[placed addObject:itemID];
 	}];
+	for (SPQFRecord *r in records) if (![placed containsObject:r.itemID]) [finalIDs addObject:r.itemID];
+	[records removeAllObjects];
+	for (NSString *itemID in finalIDs) [records addObject:recordByID[itemID]];
+
+	// Orders are pushed only when the account's would sort these favorites differently (or one is new): then they are
+	// renumbered 0…n-1; otherwise the account's numbers stay, so a device holding one back never makes a push loop.
+	BOOL keepNumbers = [only(remoteSeq, [NSSet setWithArray:finalIDs]) isEqualToArray:finalIDs];
 	NSMutableArray *list = [NSMutableArray array];
 	NSMutableDictionary<NSString *, NSDictionary *> *merged = [NSMutableDictionary dictionary];
 	[records enumerateObjectsUsingBlock:^(SPQFRecord *r, NSUInteger position, BOOL *stop) {
@@ -245,7 +285,7 @@ static BOOL SPQFSameFavorite(NSDictionary *a, NSDictionary *b)
 		payload[@"engine"] = engine;
 		payload[@"name"] = r.fields[@"name"];
 		payload[@"query"] = r.fields[@"query"];
-		payload[@"order"] = @(position);
+		payload[@"order"] = keepNumbers && remote[@"order"] ? remote[@"order"] : @(position);
 		payload[@"editedAt"] = @(r.editedAt ?: now);
 		if (remote && SPQFSameFavorite(remote, payload) && [remote[@"order"] isEqual:payload[@"order"]]) payload[@"editedAt"] = remote[@"editedAt"] ?: payload[@"editedAt"];
 		merged[r.itemID] = payload;

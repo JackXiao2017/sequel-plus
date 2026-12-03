@@ -213,6 +213,14 @@ static BOOL SPSyncWritePrivateFile(NSString *path, NSData *data, NSError **error
 	state.secrets = SPSyncMutableDictionary(d[@"secrets"]);
 	state.unreadableKeychainFavorites = [d[@"unreadableKeychainFavorites"] isKindOfClass:[NSArray class]] ? d[@"unreadableKeychainFavorites"] : @[];
 	state.pendingChoice = [d[@"pendingChoice"] isKindOfClass:[NSDictionary class]] ? d[@"pendingChoice"] : nil;
+	if (!d[@"syncQueryFavorites"]) {
+		// Saved by a build without query favorites sync: the account's choice as last synced (its settings item's base)
+		for (NSDictionary *entry in state.items.allValues) {
+			if (![entry isKindOfClass:[NSDictionary class]] || ![entry[@"kind"] isEqual:@"settings"]) continue;
+			NSDictionary *base = [entry[@"base"] isKindOfClass:[NSDictionary class]] ? entry[@"base"] : nil;
+			state.syncQueryFavorites = [base[@"syncQueryFavorites"] boolValue];
+		}
+	}
 	[state applyJournal];
 	return state;
 }

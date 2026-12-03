@@ -40,6 +40,16 @@
 }
 @end
 
+/// A store of a build without query favorites sync (no favorites, no query favorites).
+@interface SPNoQueryFavoritesStore : NSObject <SPSyncLocalStore>
+@property (nonatomic, strong) NSURL *fileURL;
+@end
+@implementation SPNoQueryFavoritesStore
+- (NSDictionary *)favoritesSection { return nil; }
+- (BOOL)applyFavoritesSection:(NSDictionary *)section ifUnchangedSince:(NSDictionary *)readSection { return YES; }
+- (NSURL *)favoritesFileURL { return _fileURL; }
+@end
+
 @interface SPQueryFavoritesMac : NSObject
 @property (nonatomic, strong) SPSyncState *state;
 @property (nonatomic, strong) SPQueryFavoritesLocalStore *store;
@@ -402,6 +412,145 @@ static NSDictionary *F(NSString *name, NSString *query) { return @{@"name": name
 	[self sync:b];
 	XCTAssertEqualObjects([self list:a engine:@"mysql"], @[@"Z=SELECT 3"]);
 	XCTAssertEqualObjects([self list:b engine:@"mysql"], @[@"Z=SELECT 3"]);
+}
+
+/// Rewrites an item's payload on the server, as another device would.
+- (void)putPayload:(NSDictionary *)payload itemID:(NSString *)itemID
+{
+	NSDictionary *item = _server.itemsByID[itemID];
+	NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:NSJSONWritingSortedKeys error:NULL];
+	NSString *ciphertext = [SPSyncCrypto encryptPayload:json vaultKey:_vaultKey itemID:itemID kind:@"queryfavorite"];
+	SPSyncAPI *api = [self signedInAPI];
+	[self onBackground:^{
+		NSError *e = nil;
+		XCTAssertNotNil([api putItemWithID:itemID kind:@"queryfavorite" ciphertext:ciphertext ifMatch:[item[@"version"] longLongValue] error:&e], @"%@", e);
+	}];
+}
+
+- (void)testOrdersWithGapsFromAnotherDeviceAreNotPushedAgain
+{
+	SPQueryFavoritesMac *a = [self macWithMySQL:@[F(@"A", @"SELECT 1"), F(@"B", @"SELECT 2"), F(@"C", @"SELECT 3")] postgres:nil];
+	[self sync:a];
+	// Another device that holds a favorite back numbers them 0, 2, 3
+	NSDictionary *gaps = @{@"A": @0, @"B": @2, @"C": @3};
+	for (NSString *itemID in [self liveFavoriteIDs]) {
+		NSMutableDictionary *p = [[self serverPayload:itemID] mutableCopy];
+		p[@"order"] = gaps[p[@"name"]];
+		[self putPayload:p itemID:itemID];
+	}
+
+	NSUInteger start = _server.requestLog.count;
+	[self sync:a];
+	[self sync:a];
+	SPQueryFavoritesMac *b = [self macWithMySQL:nil postgres:nil];
+	[self sync:b];
+	[self sync:b];
+	for (NSString *line in [_server.requestLog subarrayWithRange:NSMakeRange(start, _server.requestLog.count - start)]) {
+		XCTAssertFalse([line hasPrefix:@"PUT"] || [line hasPrefix:@"DELETE"], @"%@", line);
+	}
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], (@[@"A=SELECT 1", @"B=SELECT 2", @"C=SELECT 3"]));
+	XCTAssertEqualObjects([self list:b engine:@"mysql"], (@[@"A=SELECT 1", @"B=SELECT 2", @"C=SELECT 3"]));
+
+	// A move there still arrives here (and a move here still goes out)
+	for (NSString *itemID in [self liveFavoriteIDs]) {
+		NSMutableDictionary *p = [[self serverPayload:itemID] mutableCopy];
+		if ([p[@"name"] isEqual:@"C"]) { p[@"order"] = @1; [self putPayload:p itemID:itemID]; }
+	}
+	[self sync:a];
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], (@[@"A=SELECT 1", @"C=SELECT 3", @"B=SELECT 2"]));
+	[self setList:@[F(@"B", @"SELECT 2"), F(@"A", @"SELECT 1"), F(@"C", @"SELECT 3")] engine:@"mysql" on:a];
+	[self sync:a];
+	[self sync:b];
+	XCTAssertEqualObjects([self list:b engine:@"mysql"], (@[@"B=SELECT 2", @"A=SELECT 1", @"C=SELECT 3"]));
+}
+
+- (void)testAnAddHereDoesntUndoAMoveElsewhere
+{
+	SPQueryFavoritesMac *a = [self macWithMySQL:@[F(@"A", @"SELECT 1"), F(@"B", @"SELECT 2"), F(@"C", @"SELECT 3")] postgres:nil];
+	[self sync:a];
+	SPQueryFavoritesMac *b = [self macWithMySQL:nil postgres:nil];
+	[self sync:b];
+
+	// B moves C to the top; A adds a favorite at the top (which shifts A's indexes, but moves nothing)
+	[self setList:@[F(@"C", @"SELECT 3"), F(@"A", @"SELECT 1"), F(@"B", @"SELECT 2")] engine:@"mysql" on:b];
+	[self sync:b];
+	[self setList:@[F(@"New", @"SELECT 0"), F(@"A", @"SELECT 1"), F(@"B", @"SELECT 2"), F(@"C", @"SELECT 3")] engine:@"mysql" on:a];
+	[self sync:a];
+	[self sync:b];
+	NSArray *expected = @[@"New=SELECT 0", @"C=SELECT 3", @"A=SELECT 1", @"B=SELECT 2"];
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], expected);
+	XCTAssertEqualObjects([self list:b engine:@"mysql"], expected);
+}
+
+- (void)testAReorderWhosePushFailedIsntTakenForAMoveHere
+{
+	SPQueryFavoritesMac *a = [self macWithMySQL:@[F(@"A", @"SELECT 1"), F(@"B", @"SELECT 2"), F(@"C", @"SELECT 3")] postgres:nil];
+	[self sync:a];
+	SPQueryFavoritesMac *b = [self macWithMySQL:nil postgres:nil];
+	[self sync:b];
+
+	// A favorite arrives on A at the top; A's renumbering push fails
+	[self setList:@[F(@"Top", @"SELECT 0"), F(@"A", @"SELECT 1"), F(@"B", @"SELECT 2"), F(@"C", @"SELECT 3")] engine:@"mysql" on:b];
+	[self sync:b];
+	_server.refusedKinds = [NSSet setWithObject:@"queryfavorite"]; // A's pushes don't land
+	[self sync:a];
+	_server.refusedKinds = nil;
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], (@[@"Top=SELECT 0", @"A=SELECT 1", @"B=SELECT 2", @"C=SELECT 3"]));
+	// Meanwhile B moves C up
+	[self setList:@[F(@"Top", @"SELECT 0"), F(@"C", @"SELECT 3"), F(@"A", @"SELECT 1"), F(@"B", @"SELECT 2")] engine:@"mysql" on:b];
+	[self sync:b];
+	[self sync:a];
+	[self sync:b];
+	NSArray *expected = @[@"Top=SELECT 0", @"C=SELECT 3", @"A=SELECT 1", @"B=SELECT 2"];
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], expected);
+	XCTAssertEqualObjects([self list:b engine:@"mysql"], expected);
+}
+
+/// Rewrites a Mac's state file as a build without query favorites sync saved it: no syncQueryFavorites key.
+- (void)dropFavoritesKeyFromStateOf:(SPQueryFavoritesMac *)mac
+{
+	XCTAssertTrue([mac.state save:NULL]);
+	NSURL *file = [[mac.state valueForKey:@"directory"] URLByAppendingPathComponent:@"state.sps"];
+	NSString *sealed = [[NSString stringWithContentsOfURL:file encoding:NSUTF8StringEncoding error:NULL] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	NSData *json = [SPSyncCrypto openSealed:sealed key:_vaultKey aad:@"state" error:NULL];
+	XCTAssertNotNil(json);
+	NSMutableDictionary *d = [[NSJSONSerialization JSONObjectWithData:json options:0 error:NULL] mutableCopy];
+	[d removeObjectForKey:@"syncQueryFavorites"];
+	NSString *resealed = [SPSyncCrypto sealData:[NSJSONSerialization dataWithJSONObject:d options:0 error:NULL] key:_vaultKey aad:@"state" nonce:nil];
+	XCTAssertTrue([resealed writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+}
+
+- (void)testAMacUpdatedFromABuildWithoutItGetsWhatSyncedMeanwhileWithoutDuplicates
+{
+	SPQueryFavoritesMac *tablet = [self macWithMySQL:@[F(@"Shared", @"SELECT 1"), F(@"Tablet", @"SELECT 2")] postgres:nil];
+	[self sync:tablet];
+
+	// This Mac ran a build that didn't know query favorites: their items were kept aside, the account version passed them
+	SPQueryFavoritesMac *mac = [self macWithMySQL:@[F(@"Shared", @"SELECT 1"), F(@"Mac", @"SELECT 3")] postgres:nil];
+	SPQueryFavoritesLocalStore *lists = mac.store;
+	SPNoQueryFavoritesStore *old = [[SPNoQueryFavoritesStore alloc] init];
+	old.fileURL = lists.fileURL;
+	mac.state.syncQueryFavorites = NO;
+	SPSyncEngine *oldEngine = [[SPSyncEngine alloc] initWithAPI:[self signedInAPI] state:mac.state vaultKey:_vaultKey localStore:old
+	                                                    backups:[[SPSyncBackups alloc] initWithDirectory:mac.backupsDir] delegate:nil];
+	__block BOOL ok = NO;
+	[self onBackground:^{ ok = [oldEngine syncOnce:NULL]; }];
+	XCTAssertTrue(ok);
+	[self dropFavoritesKeyFromStateOf:mac];
+
+	// Updated: the state as that build left it, the account's choice (on) and every favorite, the shared one once
+	NSError *e = nil;
+	mac.state = [SPSyncState stateInDirectory:[mac.state valueForKey:@"directory"] vaultKey:_vaultKey error:&e];
+	XCTAssertNotNil(mac.state, @"%@", e);
+	XCTAssertTrue(mac.state.syncQueryFavorites, @"the account's choice as last synced");
+	mac.engine = [[SPSyncEngine alloc] initWithAPI:[self signedInAPI] state:mac.state vaultKey:_vaultKey localStore:lists
+	                                       backups:[[SPSyncBackups alloc] initWithDirectory:mac.backupsDir] delegate:nil];
+	[self sync:mac];
+	XCTAssertEqual([self liveFavoriteIDs].count, 3u, @"the shared favorite is one item");
+	XCTAssertEqualObjects([NSSet setWithArray:[self list:mac engine:@"mysql"]], ([NSSet setWithArray:@[@"Shared=SELECT 1", @"Tablet=SELECT 2", @"Mac=SELECT 3"]]));
+	XCTAssertEqual([self list:mac engine:@"mysql"].count, 3u);
+	[self sync:tablet];
+	XCTAssertEqualObjects([self list:tablet engine:@"mysql"], [self list:mac engine:@"mysql"]);
 }
 
 @end

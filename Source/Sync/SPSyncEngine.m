@@ -472,11 +472,27 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	}
 	if ([r.kind isEqualToString:SPSyncKindQueryScript] && (![payload[@"connection"] isKindOfClass:[NSString class]]
 	    || (payload[@"text"] && ![payload[@"text"] isKindOfClass:[NSString class]]))) return r;
-	if ([r.kind isEqualToString:SPSyncKindQueryFavorite] && (![payload[@"engine"] isKindOfClass:[NSString class]]
-	    || ![payload[@"name"] isKindOfClass:[NSString class]] || ![payload[@"query"] isKindOfClass:[NSString class]])) return r;
+	if ([r.kind isEqualToString:SPSyncKindQueryFavorite] && ![self payload:payload isValidForKind:r.kind]) return r;
 	r.payload = payload;
 	r.status = SPSyncRemoteLive;
 	return r;
+}
+
+/// The kinds this engine merges (others are kept aside in state.items for a client that does).
+- (BOOL)handlesKind:(NSString *)kind
+{
+	if (![kind isKindOfClass:[NSString class]]) return NO;
+	return [kind isEqualToString:SPSyncKindConnection] || [kind isEqualToString:SPSyncKindLayout] || [kind isEqualToString:SPSyncKindSettings]
+		|| (_keyFiles && [kind isEqualToString:SPSyncKindKeyFile]) || (_scripts && [kind isEqualToString:SPSyncKindQueryScript])
+		|| (_queryFavorites && [kind isEqualToString:SPSyncKindQueryFavorite]);
+}
+
+/// A queryfavorite payload has its engine, name and query as strings.
+- (BOOL)payload:(NSDictionary *)payload isValidForKind:(NSString *)kind
+{
+	if (![payload isKindOfClass:[NSDictionary class]]) return NO;
+	if (![kind isEqualToString:SPSyncKindQueryFavorite]) return YES;
+	return [payload[@"engine"] isKindOfClass:[NSString class]] && [payload[@"name"] isKindOfClass:[NSString class]] && [payload[@"query"] isKindOfClass:[NSString class]];
 }
 
 - (BOOL)pullInto:(NSMutableDictionary **)outRemote otherKinds:(NSMutableDictionary *)otherKinds accountVersion:(long long *)outVersion error:(NSError **)error
@@ -488,6 +504,15 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 		for (NSString *itemID in _state.items) {
 			NSDictionary *entry = _state.items[itemID];
 			NSDictionary *base = SPSyncDict(entry[@"base"]);
+			if (!base && [self handlesKind:entry[@"kind"]] && (SPSyncDict(entry[@"remote"]) || [entry[@"deleted"] boolValue])) {
+				// Kept aside by a build that didn't handle this kind (the account version passed it): seen as pulled
+				SPSyncRemoteItem *r = [[SPSyncRemoteItem alloc] init];
+				r.kind = entry[@"kind"]; r.version = [entry[@"version"] longLongValue];
+				r.status = [entry[@"deleted"] boolValue] ? SPSyncRemoteDeleted : ([self payload:entry[@"remote"] isValidForKind:r.kind] ? SPSyncRemoteLive : SPSyncRemoteUndecryptable);
+				if (r.status == SPSyncRemoteLive) r.payload = entry[@"remote"];
+				remote[itemID] = r;
+				continue;
+			}
 			if (!base) continue;
 			SPSyncRemoteItem *r = [[SPSyncRemoteItem alloc] init];
 			r.kind = entry[@"kind"]; r.version = [entry[@"version"] longLongValue]; r.status = SPSyncRemoteLive; r.payload = base;
@@ -513,10 +538,7 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 				cursor = MAX(cursor, r.version);
 				[seen addObject:itemID];
 				if (r.status == SPSyncRemoteUndecryptable) { _undecryptable++; firstBad = MIN(firstBad, r.version); }
-				BOOL handled = [r.kind isEqualToString:SPSyncKindConnection] || [r.kind isEqualToString:SPSyncKindLayout] || [r.kind isEqualToString:SPSyncKindSettings]
-					|| (_keyFiles && [r.kind isEqualToString:SPSyncKindKeyFile]) || (_scripts && [r.kind isEqualToString:SPSyncKindQueryScript])
-					|| (_queryFavorites && [r.kind isEqualToString:SPSyncKindQueryFavorite]);
-				if (handled) {
+				if ([self handlesKind:r.kind]) {
 					remote[itemID] = r;
 				} else if (r.status == SPSyncRemoteLive) { // kept for a client that handles them
 					otherKinds[itemID] = @{@"kind": r.kind, @"version": @(r.version), @"remote": r.payload};
