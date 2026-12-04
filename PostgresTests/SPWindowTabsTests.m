@@ -7,6 +7,7 @@
 #import "../Source/Postgres/SPPostgresConnector.h"
 #import "../Source/Postgres/SPPostgresFavorite.h"
 #import "../Source/Postgres/SPQueryScriptStore.h"
+#import "../Source/Postgres/SPPostgresNameSheet.h"
 #import <objc/runtime.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -1103,6 +1104,50 @@ static NSUInteger SPToggleConsoleCount = 0;
 	XCTAssertTrue([log containsString:@"postgresReplaceConnectionTabWithDocument:"], @"%@", log);
 	XCTAssertEqualObjects([self.controller tabDocuments], @[mysql]);
 	XCTAssertNil(replacement.parentWindow);
+}
+
+/// A MySQL tab's Database ▸ Delete Database… asks for the database's name, as PostgreSQL's does: the Delete button is
+/// enabled only by the exact name, Cancel deletes nothing, and only the typed name drops the database.
+- (void)testMySQLDeleteDatabaseNeedsTheTypedName
+{
+	id mysql = [self addMySQLTab];
+	[mysql setValue:@"shop" forKey:@"selectedDatabase"];
+	NSPopUpButton *chooser = [mysql valueForKey:@"chooseDatabaseButton"];
+	[chooser removeAllItems];
+	[chooser addItemsWithTitles:@[@"Choose Database...", @"shop"]];
+	[chooser selectItemAtIndex:1];
+
+	// Counts the drop instead of sending it (the tab isn't connected)
+	__block NSUInteger drops = 0;
+	Method drop = class_getInstanceMethod(NSClassFromString(@"SPDatabaseDocument"), NSSelectorFromString(@"_removeDatabase"));
+	XCTAssertTrue(drop != NULL);
+	IMP originalDrop = method_setImplementation(drop, imp_implementationWithBlock(^(id doc) { drops++; }));
+	[self addTeardownBlock:^{
+		method_setImplementation(drop, originalDrop);
+		if ([SPPostgresNameSheet currentSheet]) [[SPPostgresNameSheet currentSheet] cancel:nil];
+	}];
+
+	[mysql performSelector:@selector(removeDatabase:) withObject:nil];
+	SPPostgresNameSheet *sheet = [SPPostgresNameSheet currentSheet];
+	XCTAssertNotNil(sheet, @"the typed-name sheet, not a Delete / Cancel alert");
+	XCTAssertTrue([sheet.messageLabel.stringValue containsString:@"shop"]);
+	XCTAssertFalse(sheet.actionButton.isEnabled);
+	for (NSString *wrong in @[@"sho", @"SHOP", @"shop2"]) {
+		sheet.nameField.stringValue = wrong;
+		[sheet controlTextDidChange:[NSNotification notificationWithName:NSControlTextDidChangeNotification object:sheet.nameField]];
+		XCTAssertFalse(sheet.actionButton.isEnabled, @"%@", wrong);
+	}
+	[sheet cancel:nil];
+	XCTAssertNil([SPPostgresNameSheet currentSheet]);
+	XCTAssertEqual(drops, 0u, @"Cancel");
+
+	[mysql performSelector:@selector(removeDatabase:) withObject:nil];
+	sheet = [SPPostgresNameSheet currentSheet];
+	sheet.nameField.stringValue = @"shop";
+	[sheet controlTextDidChange:[NSNotification notificationWithName:NSControlTextDidChangeNotification object:sheet.nameField]];
+	XCTAssertTrue(sheet.actionButton.isEnabled);
+	[sheet performAction:nil];
+	XCTAssertEqual(drops, 1u, @"the typed name");
 }
 
 @end

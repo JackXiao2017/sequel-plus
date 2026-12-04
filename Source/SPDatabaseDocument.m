@@ -91,6 +91,7 @@
 #import "SPMySQLTransferController.h"
 #import "SPLoadingSheet.h"
 #import "SPMainToolbar.h"
+#import "Postgres/SPPostgresNameSheet.h"
 
 #import <SPMySQL/SPMySQL.h>
 
@@ -974,7 +975,7 @@ static BOOL isOSAtLeast10_14;
 }
 
 /**
- * opens sheet to ask user if he really wants to delete the db
+ * Database ▸ Delete Database…: the selected database, dropped once its name is typed (as PostgreSQL's Delete Database…).
  */
 - (IBAction)removeDatabase:(id)sender
 {
@@ -985,30 +986,20 @@ static BOOL isOSAtLeast10_14;
 
 	if (![tablesListInstance selectionShouldChangeInTableView:nil]) return;
 
-	NSAlert *alert = [NSAlert alertWithMessageText:[NSString stringWithFormat:NSLocalizedString(@"Delete database '%@'?", @"delete database message"), [self database]]
-	                                 defaultButton:NSLocalizedString(@"Delete", @"delete button")
-	                               alternateButton:NSLocalizedString(@"Cancel", @"cancel button")
-	                                   otherButton:nil
-	                     informativeTextWithFormat:NSLocalizedString(@"Are you sure you want to delete the database '%@'? This operation cannot be undone.", @"delete database informative message"), [self database]];
+	NSString *database = [[[self database] copy] autorelease];
+	if (![database length]) return;
 
-	NSArray *buttons = [alert buttons];
-
-#ifndef SP_CODA
-	// Change the alert's cancel button to have the key equivalent of return
-	[[buttons objectAtIndex:0] setKeyEquivalent:@"d"];
-	[[buttons objectAtIndex:0] setKeyEquivalentModifierMask:NSEventModifierFlagCommand];
-	[[buttons objectAtIndex:1] setKeyEquivalent:@"\r"];
-#else
-	[[buttons objectAtIndex:1] setKeyEquivalent:@"\e"]; // Esc = Cancel
-	[[buttons objectAtIndex:0] setKeyEquivalent:@"\r"]; // Return = OK
-#endif
-
-	[alert setAlertStyle:NSCriticalAlertStyle];
-
-	[alert beginSheetModalForWindow:parentWindow
-	                  modalDelegate:self
-	                 didEndSelector:@selector(sheetDidEnd:returnCode:contextInfo:)
-	                    contextInfo:@"removeDatabase"];
+	[SPPostgresNameSheet beginOnWindow:parentWindow
+								 title:NSLocalizedString(@"Delete Database", @"delete database sheet title")
+							   message:[NSString stringWithFormat:NSLocalizedString(@"Delete database “%@”? Everything in it is permanently deleted. This can't be undone.\n\nType the database's name to confirm:", @"delete database sheet message"), database]
+						   initialName:@""
+						   buttonTitle:NSLocalizedString(@"Delete", @"delete button")
+						  requiredText:database
+							completion:^(NSString *name) {
+		// Only the typed name, and only while that database is still the selected one
+		if (![name isEqualToString:database] || ![[self database] isEqualToString:database]) return;
+		[self _removeDatabase];
+	}];
 }
 
 /**
@@ -1122,14 +1113,8 @@ static BOOL isOSAtLeast10_14;
 		[[sheet window] orderOut:nil];
 	}
 
-	// Remove the current database
-	if ([contextInfo isEqualToString:@"removeDatabase"]) {
-		if (returnCode == NSAlertDefaultReturn) {
-			[self _removeDatabase];
-		}
-	}
 	// Add a new database
-	else if ([contextInfo isEqualToString:@"addDatabase"]) {
+	if ([contextInfo isEqualToString:@"addDatabase"]) {
 		[addDatabaseCharsetHelper setEnabled:NO];
 
 		if (returnCode == NSOKButton) {
