@@ -597,6 +597,43 @@ static NSDictionary *Section(NSArray *children)
 	XCTAssertEqual([self favoritesByName:a.store.section].count, 12u);
 }
 
+/// deletionAnswerPresenter (Sequel Plus for iPad) answering Defer: the pass writes nothing, the status says it waits for
+/// the answer, automatic sync isn't paused, and the next pass asks again. Without it (the Mac) deletionPresenter asks.
+- (void)testDeferredDeletionWaitsForTheAnswer
+{
+	NSMutableArray *favorites = [NSMutableArray array];
+	for (long long i = 1; i <= 12; i++) [favorites addObject:Fav(i, [NSString stringWithFormat:@"F%lld", i], @"h")];
+	SPServiceMac *a = [self macWithSection:Section(favorites)];
+	[self createAccount:a];
+	SPServiceMac *b = [self macWithSection:Section(@[])];
+	XCTAssertNil([self signIn:b password:@"pw"]);
+	[self waitForPasses:1 of:b.service];
+	SPSetRemovalPresenter(a.service, ^BOOL(NSArray *names, NSUInteger total) { return YES; });
+	a.store.section = Section(@[favorites[0]]);
+	[self syncNow:a.service];
+	XCTAssertEqual([self liveItemsOfKind:@"connection"], 1u);
+
+	__block NSInteger boolAsked = 0, asked = 0;
+	__block SPSyncDeletionAnswer next = SPSyncDeletionAnswerDefer;
+	b.service.deletionPresenter = ^BOOL(NSArray *names, NSUInteger total) { boolAsked++; return NO; };
+	b.service.deletionAnswerPresenter = ^SPSyncDeletionAnswer(NSArray *names, NSUInteger total) { asked++; return next; };
+	[self syncNow:b.service];
+	XCTAssertEqual(asked, 1);
+	XCTAssertEqual(boolAsked, 0, @"the three-way question is asked instead");
+	XCTAssertEqual([self favoritesByName:b.store.section].count, 12u, @"nothing removed here");
+	XCTAssertEqual([self liveItemsOfKind:@"connection"], 1u, @"nothing put back in the account");
+	XCTAssertEqual(b.service.status, SPSyncStatusError);
+	XCTAssertEqualObjects(b.service.lastErrorMessage, @"Waiting for your answer");
+	XCTAssertFalse(b.service.paused, @"the next pass asks again");
+
+	next = SPSyncDeletionAnswerRemove;
+	[self syncNow:b.service];
+	XCTAssertEqual(asked, 2);
+	XCTAssertEqual([self favoritesByName:b.store.section].count, 1u);
+	XCTAssertEqual(b.service.status, SPSyncStatusIdle, @"%@", b.service.lastErrorMessage);
+	XCTAssertEqual([self liveItemsOfKind:@"connection"], 1u);
+}
+
 #pragma mark - Edit during a pass (SPFavoritesController)
 
 - (id<SPServiceFavoritesControllerAPI>)favoritesController { return [(id)NSClassFromString(@"SPFavoritesController") sharedFavoritesController]; }

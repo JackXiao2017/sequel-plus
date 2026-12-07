@@ -1228,6 +1228,12 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 #endif
 }
 
+- (SPSyncDeletionAnswer)syncEngine:(SPSyncEngine *)engine answerForDeletingFavoriteNames:(NSArray<NSString *> *)names ofTotal:(NSUInteger)total
+{
+	if (self.deletionAnswerPresenter) return self.deletionAnswerPresenter(names, total);
+	return [self syncEngine:engine shouldDeleteFavoriteNames:names ofTotal:total] ? SPSyncDeletionAnswerRemove : SPSyncDeletionAnswerKeep;
+}
+
 - (BOOL)syncEngine:(SPSyncEngine *)engine shouldRemoveFavoriteNames:(NSArray<NSString *> *)names fromAccountOfTotal:(NSUInteger)total
 {
 	if (self.removalPresenter) return self.removalPresenter(names, total);

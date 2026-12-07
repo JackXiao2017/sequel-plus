@@ -149,6 +149,11 @@ __attribute__((visibility("default")))
 /// The deletion guard's question (favorites deleted on another device; NO = Keep Them, which puts them back in the
 /// account). nil: an alert in the app (Keep Them under XCTest).
 @property (nonatomic, copy, nullable) BOOL (^deletionPresenter)(NSArray<NSString *> *names, NSUInteger total);
+/// The deletion guard's question with a third answer, Defer, for a device that can't always show it (Sequel Plus for
+/// iPad: the app in the background, the question unanswered): the pass ends with SPSyncErrorDeletionDeferred, writing
+/// nothing for those favorites, and the next pass asks again. Set: asked instead of deletionPresenter. nil (the Mac):
+/// deletionPresenter / the alert, as before.
+@property (nonatomic, copy, nullable) SPSyncDeletionAnswer (^deletionAnswerPresenter)(NSArray<NSString *> *names, NSUInteger total);
 /// The outgoing deletion guard's question (favorites removed on this Mac; YES = Remove from all devices, NO = Restore
 /// Them here from the account). nil: an alert in the app (Restore Them under XCTest).
 @property (nonatomic, copy, nullable) BOOL (^removalPresenter)(NSArray<NSString *> *names, NSUInteger total);

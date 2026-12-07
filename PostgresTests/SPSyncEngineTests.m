@@ -124,6 +124,24 @@
 
 @end
 
+/// A device that can put the deletion question off (Sequel Plus for iPad): answers the three-way question in order.
+@interface SPEngineTestDeferringDelegate : SPEngineTestDelegate
+@property (atomic, strong) NSMutableArray<NSNumber *> *deletionAnswers; // SPSyncDeletionAnswer values, consumed in order
+@end
+
+@implementation SPEngineTestDeferringDelegate
+
+- (SPSyncDeletionAnswer)syncEngine:(SPSyncEngine *)engine answerForDeletingFavoriteNames:(NSArray *)names ofTotal:(NSUInteger)total
+{
+	if (![NSThread isMainThread]) self.calledOnMain = NO;
+	self.askedNames = names; self.askedTotal = total; self.deleteAsks++;
+	SPSyncDeletionAnswer a = self.deletionAnswers.count ? self.deletionAnswers.firstObject.integerValue : SPSyncDeletionAnswerDefer;
+	if (self.deletionAnswers.count) [self.deletionAnswers removeObjectAtIndex:0];
+	return a;
+}
+
+@end
+
 #pragma mark - A Mac
 
 @interface SPEngineTestMac : NSObject
@@ -578,6 +596,59 @@ static BOOL IsItemPut(NSURLRequest *request, NSString *itemID)
 	XCTAssertEqual([self favoriteCount:a], 20u);
 	XCTAssertNotNil([self favoritesByName:a][@"fav00"]);
 	XCTAssertEqual(a.delegate.deleteAsks, 0, @"coming back is no deletion");
+}
+
+/// A device that puts the deletion question off (an iPad that couldn't show it): the pass stops with
+/// SPSyncErrorDeletionDeferred before anything is applied or sent; the favorites stay here and stay deleted in the
+/// account; the next pass asks again, and Remove then removes them. (The Mac's delegate has no Defer: it is unchanged.)
+- (void)testDeferredDeletionWritesNothingAndAsksAgain
+{
+	SPEngineTestMac *a = [self macWithSection:Section([self twentyFavorites])];
+	[self sync:a];
+	SPEngineTestMac *b = [self macWithSection:nil];
+	SPEngineTestDeferringDelegate *deferring = [[SPEngineTestDeferringDelegate alloc] init];
+	b.delegate = deferring;
+	b.engine.delegate = deferring;
+	[self sync:b];
+	XCTAssertEqual([self favoriteCount:b], 20u);
+
+	NSMutableArray *kept = [[self twentyFavorites] mutableCopy];
+	[kept removeObjectsInRange:NSMakeRange(0, 12)];
+	a.store.section = Section(kept);
+	[self sync:a];
+	XCTAssertEqual([self liveItemsOfKind:@"connection"], 8u);
+
+	// Put off twice: nothing applied here, nothing sent
+	deferring.deletionAnswers = [@[@(SPSyncDeletionAnswerDefer), @(SPSyncDeletionAnswerDefer)] mutableCopy];
+	NSInteger applies = b.store.applyCount;
+	for (NSInteger pass = 1; pass <= 2; pass++) {
+		NSUInteger start = _server.requestLog.count;
+		NSError *e = nil;
+		XCTAssertFalse([self sync:b error:&e], @"pass %ld", (long)pass);
+		XCTAssertEqualObjects(e.domain, SPSyncErrorDomain);
+		XCTAssertEqual(e.code, SPSyncErrorDeletionDeferred);
+		XCTAssertEqualObjects(e.localizedDescription, @"Waiting for your answer");
+		XCTAssertEqual(deferring.deleteAsks, pass, @"asked again on every pass");
+		XCTAssertEqual(deferring.askedNames.count, 12u);
+		XCTAssertTrue(deferring.calledOnMain);
+		XCTAssertEqual(b.store.applyCount, applies, @"nothing applied here");
+		XCTAssertEqual([self favoriteCount:b], 20u);
+		NSArray *log = [self logSince:start];
+		XCTAssertEqual(CountPrefix(log, @"PUT"), 0u, @"%@", log);
+		XCTAssertEqual(CountPrefix(log, @"DELETE"), 0u, @"%@", log);
+		XCTAssertEqual(CountPrefix(log, @"POST"), 0u, @"%@", log);
+		XCTAssertEqual([self liveItemsOfKind:@"connection"], 8u, @"the account still lacks them");
+	}
+
+	// Answered Remove on the next pass: removed here, the account unchanged
+	deferring.deletionAnswers = [@[@(SPSyncDeletionAnswerRemove)] mutableCopy];
+	[self sync:b];
+	XCTAssertEqual(deferring.deleteAsks, 3);
+	XCTAssertEqual([self favoriteCount:b], 8u);
+	XCTAssertNil([self favoritesByName:b][@"fav00"]);
+	XCTAssertEqual([self liveItemsOfKind:@"connection"], 8u);
+	[self sync:b];
+	XCTAssertEqual(deferring.deleteAsks, 3, @"not asked again");
 }
 
 - (void)testOutgoingMassDeletionAsksAndRestoreBringsThemBack

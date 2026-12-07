@@ -31,6 +31,15 @@ typedef NS_ENUM(NSInteger, SPSyncEngineErrorCode) {
 	SPSyncErrorBackupFailed = 1203,       // a destructive write was needed but Favorites.plist couldn't be backed up
 	SPSyncErrorConflictsPersist = 1204,   // items still conflicted after 3 retries
 	SPSyncErrorBadPayload = 1205,         // a payload couldn't be encoded or encrypted
+	SPSyncErrorDeletionDeferred = 1206,   // the deletion question was put off (a device that couldn't show it): nothing
+	                                      // applied or pushed for those favorites; the next pass asks again
+};
+
+/// The answers to the deletion guard's question (-syncEngine:answerForDeletingFavoriteNames:ofTotal:).
+typedef NS_ENUM(NSInteger, SPSyncDeletionAnswer) {
+	SPSyncDeletionAnswerKeep = 0, // "Keep Them": kept here and put back in the account
+	SPSyncDeletionAnswerRemove,   // removed here
+	SPSyncDeletionAnswerDefer,    // not answered now: the pass stops before applying or pushing anything for them
 };
 
 typedef NS_ENUM(NSInteger, SPSyncFirstSyncChoice) {
@@ -111,6 +120,11 @@ __attribute__((visibility("default")))
 - (BOOL)syncEngine:(SPSyncEngine *)engine shouldRemoveFavoriteNames:(NSArray<NSString *> *)names fromAccountOfTotal:(NSUInteger)total;
 /// First sync of a Mac with favorites into an account with favorites.
 - (SPSyncFirstSyncChoice)syncEngineFirstSyncChoice:(SPSyncEngine *)engine localCount:(NSUInteger)localCount accountCount:(NSUInteger)accountCount;
+@optional
+/// The deletion guard's question with a third answer, Defer (a device that can't show the question now, such as an iPad
+/// in the background): the pass ends with SPSyncErrorDeletionDeferred, nothing applied or pushed for those favorites,
+/// and the next pass asks again. Implemented: asked instead of -syncEngine:shouldDeleteFavoriteNames:ofTotal:.
+- (SPSyncDeletionAnswer)syncEngine:(SPSyncEngine *)engine answerForDeletingFavoriteNames:(NSArray<NSString *> *)names ofTotal:(NSUInteger)total;
 @end
 
 __attribute__((visibility("default")))

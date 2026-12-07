@@ -371,7 +371,14 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 				if (unapproved.count && (cumulative.count > 10 || cumulative.count * 4 > passTotal)) {
 					NSMutableArray *names = [NSMutableArray array];
 					for (NSString *itemID in [unapproved.allObjects sortedArrayUsingSelector:@selector(compare:)]) [names addObject:plan.remoteRemoved[itemID]];
-					if ([self askDeleteNames:names total:passTotal]) {
+					SPSyncDeletionAnswer answer = [self askDeleteNames:names total:passTotal];
+					if (answer == SPSyncDeletionAnswerDefer) {
+						// Nothing for this plan is applied or pushed (what earlier 409 rounds sent stays sent): the
+						// removals are pulled again by the next pass, which asks again
+						if (error) *error = SPSyncEngineError(SPSyncErrorDeletionDeferred, NSLocalizedString(@"Waiting for your answer", @"sync: deletion question put off"));
+						return NO;
+					}
+					if (answer == SPSyncDeletionAnswerRemove) {
 						[approvedRemovals addObjectsFromArray:plan.remoteRemoved.allKeys];
 					} else {
 						[_keptIDs unionSet:unapproved]; // kept: planned again as edited here (edit wins over delete)
@@ -1662,12 +1669,18 @@ static NSString *SPSyncPassphraseKey(NSString *path) { return [@"SSH\n" stringBy
 
 #pragma mark Delegate (main thread)
 
-- (BOOL)askDeleteNames:(NSArray *)names total:(NSUInteger)total
+- (SPSyncDeletionAnswer)askDeleteNames:(NSArray *)names total:(NSUInteger)total
 {
 	id<SPSyncEngineDelegate> delegate = self.delegate;
-	if (!delegate) return NO;
-	__block BOOL answer = NO;
-	void (^ask)(void) = ^{ answer = [delegate syncEngine:self shouldDeleteFavoriteNames:names ofTotal:total]; };
+	if (!delegate) return SPSyncDeletionAnswerKeep;
+	__block SPSyncDeletionAnswer answer = SPSyncDeletionAnswerKeep;
+	void (^ask)(void) = ^{
+		if ([delegate respondsToSelector:@selector(syncEngine:answerForDeletingFavoriteNames:ofTotal:)]) {
+			answer = [delegate syncEngine:self answerForDeletingFavoriteNames:names ofTotal:total];
+		} else {
+			answer = [delegate syncEngine:self shouldDeleteFavoriteNames:names ofTotal:total] ? SPSyncDeletionAnswerRemove : SPSyncDeletionAnswerKeep;
+		}
+	};
 	if ([NSThread isMainThread]) ask(); else dispatch_sync(dispatch_get_main_queue(), ask);
 	return answer;
 }
