@@ -156,6 +156,17 @@ static NSString *const SPSyncAppPostgresPrefix = @"postgresql:";
 	return self;
 }
 
+/// The base store's answer (Sequel Plus for iPad's says NO to both); the Mac's base store doesn't answer: YES.
+- (BOOL)keepsQueryScripts
+{
+	return ![_favorites respondsToSelector:@selector(keepsQueryScripts)] || [_favorites keepsQueryScripts];
+}
+
+- (BOOL)keepsQueryFavorites
+{
+	return ![_favorites respondsToSelector:@selector(keepsQueryFavorites)] || [_favorites keepsQueryFavorites];
+}
+
 - (void)prepareForSync
 {
 	if ([_favorites respondsToSelector:@selector(prepareForSync)]) [(id)_favorites prepareForSync];

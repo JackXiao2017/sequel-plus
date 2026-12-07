@@ -9,6 +9,7 @@
 #import "../Source/Sync/SPSyncAPI.h"
 #import "../Source/Sync/SPSyncCrypto.h"
 #import "../Source/Sync/SPSyncState.h"
+#import "../Source/Sync/SPSyncAppStore.h"
 #import "SPSyncFakeServer.h"
 
 /// No favorites (connections); query favorites per engine in memory. An engine set to nil can't be read.
@@ -48,6 +49,14 @@
 - (NSDictionary *)favoritesSection { return nil; }
 - (BOOL)applyFavoritesSection:(NSDictionary *)section ifUnchangedSince:(NSDictionary *)readSection { return YES; }
 - (NSURL *)favoritesFileURL { return _fileURL; }
+@end
+
+/// A device that keeps neither query scripts nor query favorites and says so (Sequel Plus for iPad's store).
+@interface SPKeepsNoQueryItemsStore : SPNoQueryFavoritesStore
+@end
+@implementation SPKeepsNoQueryItemsStore
+- (BOOL)keepsQueryScripts { return NO; }
+- (BOOL)keepsQueryFavorites { return NO; }
 @end
 
 @interface SPQueryFavoritesMac : NSObject
@@ -798,6 +807,96 @@ static BOOL SPIsLowercaseUUID(id value)
 	XCTAssertEqualObjects([self list:b engine:@"mysql"], expected);
 	[self sync:a];
 	XCTAssertEqual([self liveFavoriteIDs].count, 3u);
+}
+
+
+#pragma mark - A device that keeps neither query scripts nor query favorites
+
+- (void)putItem:(NSString *)itemID kind:(NSString *)kind payload:(NSDictionary *)payload
+{
+	NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:NULL];
+	NSString *ciphertext = [SPSyncCrypto encryptPayload:json vaultKey:_vaultKey itemID:itemID kind:kind];
+	SPSyncAPI *api = [self signedInAPI];
+	long long version = [_server.itemsByID[itemID][@"version"] longLongValue];
+	[self onBackground:^{
+		NSError *e = nil;
+		XCTAssertNotNil([api putItemWithID:itemID kind:kind ciphertext:ciphertext ifMatch:version error:&e], @"%@", e);
+	}];
+}
+
+/// {version, ciphertext} of every item (deleted ones included).
+- (NSDictionary *)serverItemsSnapshot
+{
+	NSMutableDictionary *out = [NSMutableDictionary dictionary];
+	for (NSString *itemID in _server.itemsByID) {
+		NSDictionary *i = _server.itemsByID[itemID];
+		out[itemID] = @[i[@"version"] ?: @0, i[@"ciphertext"] ?: [NSNull null], @([i[@"deleted"] boolValue])];
+	}
+	return out;
+}
+
+/// A device whose store keeps neither and says so (Sequel Plus for iPad: SPSyncAppStore over such a store, without a
+/// script store or query favorites; or that store itself) follows the account's choices without writing them: settings without syncQueryFavorites stay so,
+/// choices that are on stay on, and queryscript / queryfavorite items are never deleted, whatever its own state says.
+- (void)testStoreWithoutScriptsOrQueryFavoritesLeavesThoseItems
+{
+	SPQueryFavoritesMac *a = [self macWithMySQL:@[F(@"A", @"SELECT 1")] postgres:nil];
+	[self sync:a];
+	XCTAssertEqual([self liveFavoriteIDs].count, 1u);
+	// A script item (its favorite isn't on the devices below) and settings written without syncQueryFavorites
+	[self putItem:@"7d3c1a52-90b4-4a0e-8f51-2b6c0d9e1f00" kind:@"queryscript"
+	      payload:@{@"schema": @1, @"connection": @"0f4e2d1c-3b5a-4c69-8d7e-9a1b2c3d4e5f", @"text": @"SELECT 42;", @"editedAt": @1700000000000}];
+	SPSyncAPI *writer = [self signedInAPI];
+	[self onBackground:^{ [self putSettings:@{@"schema": @1, @"syncPasswords": @NO, @"syncQueryScripts": @YES,
+	                                          @"queryScriptsEpoch": @"5c0b2e7a-1d3f-4e8a-9b6c-0d1e2f3a4b5c"} api:writer]; }];
+
+	NSMutableArray<SPSyncEngine *> *devices = [NSMutableArray array];
+	NSMutableArray<SPSyncState *> *states = [NSMutableArray array];
+	for (NSInteger i = 0; i < 2; i++) {
+		NSURL *dir = [_root URLByAppendingPathComponent:[NSString stringWithFormat:@"device%ld", (long)i]];
+		[[NSFileManager defaultManager] createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+		NSError *e = nil;
+		SPSyncState *state = [SPSyncState stateInDirectory:[dir URLByAppendingPathComponent:@"Sync"] vaultKey:_vaultKey error:&e];
+		XCTAssertNotNil(state, @"%@", e);
+		// Its own state says off for both (a fresh device)
+		state.syncQueryScripts = NO;
+		state.syncQueryFavorites = NO;
+		SPKeepsNoQueryItemsStore *bare = [[SPKeepsNoQueryItemsStore alloc] init];
+		bare.fileURL = [dir URLByAppendingPathComponent:@"Favorites.plist"];
+		// Device 0: the app store as SPSyncService makes it, without a script store or query favorites; device 1: the store itself
+		id<SPSyncLocalStore> store = i == 0 ? (id<SPSyncLocalStore>)[[SPSyncAppStore alloc] initWithFavorites:bare scriptStore:nil] : bare;
+		SPSyncEngine *engine = [[SPSyncEngine alloc] initWithAPI:[self signedInAPI] state:state vaultKey:_vaultKey localStore:store
+		                                                 backups:[[SPSyncBackups alloc] initWithDirectory:[dir URLByAppendingPathComponent:@"Backups"]] delegate:nil];
+		engine.clock = a.engine.clock;
+		[devices addObject:engine];
+		[states addObject:state];
+	}
+
+	NSDictionary *before = [self serverItemsSnapshot];
+	for (NSInteger pass = 0; pass < 2; pass++) {
+		for (SPSyncEngine *engine in devices) {
+			__block BOOL ok = NO; __block NSError *err = nil;
+			[self onBackground:^{ NSError *e = nil; ok = [engine syncOnce:&e]; err = e; }];
+			XCTAssertTrue(ok, @"%@", err);
+		}
+	}
+	NSDictionary *after = [self serverItemsSnapshot];
+	for (NSString *itemID in before) {
+		NSString *kind = _server.itemsByID[itemID][@"kind"];
+		if ([kind isEqual:@"settings"] || [kind isEqual:@"queryscript"] || [kind isEqual:@"queryfavorite"]) {
+			XCTAssertEqualObjects(after[itemID], before[itemID], @"%@ %@ changed", kind, itemID);
+		}
+	}
+	XCTAssertFalse([[self settingsPayload].allKeys containsObject:@"syncQueryFavorites"], @"absent stays absent");
+	XCTAssertEqualObjects([self settingsPayload][@"syncQueryScripts"], @YES);
+	XCTAssertEqual([self liveFavoriteIDs].count, 1u);
+	XCTAssertEqual([self liveItemIDsOfKind:@"queryscript"].count, 1u);
+	for (SPSyncState *state in states) XCTAssertTrue(state.syncQueryScripts, @"follows the account's choice");
+
+	// The Mac that keeps them still has its favorite and its choice
+	[self sync:a];
+	XCTAssertTrue(a.state.syncQueryFavorites);
+	XCTAssertEqualObjects([self list:a engine:@"mysql"], @[@"A=SELECT 1"]);
 }
 
 @end

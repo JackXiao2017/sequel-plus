@@ -83,6 +83,12 @@ __attribute__((visibility("default")))
 /// When the script was last edited (ms since 1970; its file's modification time). Not implemented / 0 = "now".
 - (long long)scriptEditedAtForKey:(NSString *)key;
 
+/// NO: this device keeps no query scripts / no query favorites at all (Sequel Plus for iPad). Then the engine never
+/// changes the account's choice for them (a key the account's settings lack stays absent) and leaves their items
+/// alone, whatever this device's state says. Not implemented: YES (the Mac).
+- (BOOL)keepsQueryScripts;
+- (BOOL)keepsQueryFavorites;
+
 /// Query favorites (the Query tab's Favorites menu), per engine ("mysql", "postgresql"): a store implementing both takes
 /// part while the account's settings.syncQueryFavorites is on (one queryfavorite item per favorite). Called on the
 /// engine's thread.

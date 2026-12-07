@@ -136,6 +136,16 @@ static void SPSyncSetEpoch(NSMutableDictionary *payload, NSString *key, NSString
 	if (epoch) payload[key] = epoch; else [payload removeObjectForKey:key];
 }
 
+/// A setting this device doesn't take part in, as the account has it: its keys are copied from the account's settings
+/// (current), and a key the account doesn't have isn't added (absent stays absent: nothing reads as switched off).
+static void SPSyncKeepAccountSetting(NSMutableDictionary *payload, NSArray<NSString *> *keys, NSDictionary *current)
+{
+	for (NSString *key in keys) {
+		id value = current[key];
+		if (value) payload[key] = value; else [payload removeObjectForKey:key];
+	}
+}
+
 static NSError *SPSyncEngineError(NSInteger code, NSString *message)
 {
 	return [NSError errorWithDomain:SPSyncErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey: message}];
@@ -219,6 +229,9 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 	NSMutableDictionary<NSString *, NSString *> *_localKeyIDByPath; // this plan: local key path → keyfile item id
 	SPSyncQueryScripts *_scripts; // nil: the store doesn't keep query scripts
 	SPSyncQueryFavorites *_queryFavorites; // nil: the store doesn't keep query favorites
+	// The store says it keeps none at all (-keepsQueryScripts / -keepsQueryFavorites NO): the account's choice and the
+	// items of that kind are left as they are
+	BOOL _leavesScripts, _leavesQueryFavorites;
 	// This pass's answers to the deletion guards: favorites kept here although deleted elsewhere (put back in the account
 	// as local edits), and favorites removed here that are restored from the account (no deletion sent).
 	NSMutableSet<NSString *> *_keptIDs, *_restoreIDs;
@@ -234,8 +247,10 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 {
 	if ((self = [super init])) {
 		_api = api; _state = state; _vaultKey = [vaultKey copy]; _store = localStore; _backups = backups; _delegate = delegate;
-		if ([SPSyncQueryScripts storeSyncsScripts:localStore]) _scripts = [[SPSyncQueryScripts alloc] initWithStore:localStore backups:backups];
-		if ([SPSyncQueryFavorites storeSyncsQueryFavorites:localStore]) _queryFavorites = [[SPSyncQueryFavorites alloc] initWithStore:localStore backups:backups];
+		_leavesScripts = [localStore respondsToSelector:@selector(keepsQueryScripts)] && ![localStore keepsQueryScripts];
+		_leavesQueryFavorites = [localStore respondsToSelector:@selector(keepsQueryFavorites)] && ![localStore keepsQueryFavorites];
+		if (!_leavesScripts && [SPSyncQueryScripts storeSyncsScripts:localStore]) _scripts = [[SPSyncQueryScripts alloc] initWithStore:localStore backups:backups];
+		if (!_leavesQueryFavorites && [SPSyncQueryFavorites storeSyncsQueryFavorites:localStore]) _queryFavorites = [[SPSyncQueryFavorites alloc] initWithStore:localStore backups:backups];
 	}
 	return self;
 }
@@ -817,6 +832,11 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 		plan.syncPasswords = [merged[@"syncPasswords"] boolValue];
 		plan.syncQueryScripts = [merged[@"syncQueryScripts"] boolValue];
 		plan.syncQueryFavorites = [merged[@"syncQueryFavorites"] boolValue];
+		// A device that keeps no query scripts / favorites at all (its store says so) has no say in them: it follows
+		// the account's choice and never writes it (see SPSyncKeepAccountSetting below)
+		NSDictionary *account = r.status == SPSyncRemoteLive ? r.payload : nil;
+		if (_leavesScripts) plan.syncQueryScripts = account ? [account[@"syncQueryScripts"] boolValue] : _state.syncQueryScripts;
+		if (_leavesQueryFavorites) plan.syncQueryFavorites = account ? [account[@"syncQueryFavorites"] boolValue] : _state.syncQueryFavorites;
 		if (r.status != SPSyncRemoteUndecryptable) {
 			NSMutableDictionary *payload = r.status == SPSyncRemoteLive ? [r.payload mutableCopy] : [NSMutableDictionary dictionary];
 			payload[@"schema"] = @1;
@@ -827,6 +847,8 @@ typedef NS_ENUM(NSInteger, SPSyncRemoteStatus) {
 			NSDictionary *current = r.status == SPSyncRemoteLive ? r.payload : nil;
 			SPSyncSetEpoch(payload, @"queryScriptsEpoch", @"syncQueryScripts", plan.syncQueryScripts, current);
 			SPSyncSetEpoch(payload, @"queryFavoritesEpoch", @"syncQueryFavorites", plan.syncQueryFavorites, current);
+			if (_leavesScripts) SPSyncKeepAccountSetting(payload, @[@"syncQueryScripts", @"queryScriptsEpoch"], current);
+			if (_leavesQueryFavorites) SPSyncKeepAccountSetting(payload, @[@"syncQueryFavorites", @"queryFavoritesEpoch"], current);
 			plan.merged[SPSyncSettingsItemID] = payload;
 			if (r.status != SPSyncRemoteLive || ![payload isEqual:r.payload]) [self plan:plan push:SPSyncSettingsItemID kind:SPSyncKindSettings payload:payload remote:r];
 		}
