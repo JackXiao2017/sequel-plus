@@ -1,4 +1,9 @@
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#import <Foundation/Foundation.h>
+#else
 #import <Cocoa/Cocoa.h>
+#endif
 
 /// Engine names used in query script keys
 extern NSString * const SPQueryScriptEngineMySQL __attribute__((visibility("default")));
@@ -33,6 +38,9 @@ __attribute__((visibility("default")))
 
 @end
 
+#if TARGET_OS_IPHONE
+// SPQueryScriptAutosaver (an NSTextView's autosave) is Mac-only
+#else
 /**
  * Saves a Query editor's text to a store as the user edits it: shortly after each edit (`delay`), when the app
  * quits, and on -invalidate. Only the user's edits are saved, so an editor that wasn't edited never replaces
@@ -76,3 +84,4 @@ __attribute__((visibility("default")))
 - (void)invalidate;
 
 @end
+#endif

@@ -38,8 +38,12 @@ extern __attribute__((visibility("default"))) NSString * const SPSyncAutoSyncInt
 __attribute__((visibility("default")))
 @interface SPSyncService : NSObject <SPSyncEngineDelegate>
 
+#if TARGET_OS_IPHONE
+// Sequel Plus for iPad has no shared service: the app makes its own with -initWithDirectory:… and its own favorites store
+#else
 /// The app's service: Data/Sync, the Keychain, SPFavoritesController, SPQueryScriptStore.
 + (instancetype)sharedService;
+#endif
 
 /// directory: the sync folder (state.sps, Keys/, Backups/). favorites: the favorites (the engine's required methods).
 - (instancetype)initWithDirectory:(NSURL *)directory credentialStore:(id<SPSyncCredentialStore>)credentialStore

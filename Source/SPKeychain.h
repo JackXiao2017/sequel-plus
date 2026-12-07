@@ -86,8 +86,10 @@ __attribute__((visibility("default")))
 /// items). An item this build may not read without asking (made by a differently signed build) fails with
 /// errSecInteractionNotAllowed / errSecAuthFailed instead of prompting. Never routed. status may be NULL.
 - (NSString *)passwordSilentlyForName:(NSString *)name account:(NSString *)account status:(OSStatus *)status;
+#if !TARGET_OS_IPHONE
 /// The same, searching only the given keychain (tests use a temporary keychain file); NULL = the default search list.
 - (NSString *)passwordSilentlyForName:(NSString *)name account:(NSString *)account keychain:(SecKeychainRef)keychain status:(OSStatus *)status;
+#endif
 
 /// Renames an item to newName/newAccount and sets its password, with no UI of any kind: never an alert, and no Keychain
 /// prompt when called inside -performWithoutUserInteraction:. Never routed; safe off the main thread (sync uses it).

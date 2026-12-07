@@ -102,6 +102,9 @@ static NSString *SPQueryScriptPart(NSString *value)
 
 @end
 
+#if TARGET_OS_IPHONE
+// SPQueryScriptAutosaver is Mac-only (see the header)
+#else
 @implementation SPQueryScriptAutosaver {
 	SPQueryScriptStore *store;
 	BOOL edited;
@@ -257,3 +260,4 @@ static void (^SPQueryScriptDefaultBackupText)(NSString *, NSString *) = nil;
 }
 
 @end
+#endif

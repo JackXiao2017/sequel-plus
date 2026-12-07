@@ -7,13 +7,18 @@
 #import "SPSyncPasswordRouter.h"
 #import "SPSyncPayloads.h"
 #import "SPKeychain.h"
+#if !TARGET_OS_IPHONE
 #import "SPFavoritesController.h"
+#endif
 #import "SPQueryScriptStore.h"
 #import "SPSSHDefaultKeys.h"
 #import "SPSyncQueryFavorites.h"
 #import "SPPostgresQueryStore.h"
 #import "SPConstants.h"
 
+#if TARGET_OS_IPHONE
+// Sequel Plus for iPad: SPFavoritesController is the Mac's; the iPad hands SPSyncService its own favorites store
+#else
 @implementation SPSyncFavoritesControllerStore
 
 - (SPFavoritesController *)controller { return [SPFavoritesController sharedFavoritesController]; }
@@ -42,6 +47,7 @@
 - (void)prepareForSync { [[self controller] flushFavoritesToDisk]; }
 
 @end
+#endif
 
 #pragma mark -
 

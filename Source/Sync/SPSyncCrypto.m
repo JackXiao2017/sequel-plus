@@ -6,7 +6,11 @@
 //
 
 #import "SPSyncCrypto.h"
+#if TARGET_OS_IPHONE
+#import "SequelPlus-Swift.h" // Sequel Plus for iPad: SPSyncCryptoKit.swift is compiled into the app target
+#else
 #import "Sequel_Plus-Swift.h"
+#endif
 #import <CommonCrypto/CommonCrypto.h>
 #import <Security/SecRandom.h>
 

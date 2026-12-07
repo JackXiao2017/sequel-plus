@@ -68,7 +68,7 @@ static NSError *SPSyncMakeError(NSInteger code, NSString *serverError, NSString 
 	request.timeoutInterval = 30;
 	[request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
 	NSString *version = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"0";
-	[request setValue:[@"SequelPlus-Mac/" stringByAppendingString:version] forHTTPHeaderField:@"User-Agent"];
+	[request setValue:[SPSyncUserAgentPrefix stringByAppendingString:version] forHTTPHeaderField:@"User-Agent"];
 	if (body) {
 		request.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];
 		[request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];

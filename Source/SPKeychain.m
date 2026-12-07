@@ -30,8 +30,10 @@
 //  More info at <https://github.com/sequelpro/sequelpro>
 
 #import "SPKeychain.h"
+#if !TARGET_OS_IPHONE
 #import "SPAlertSheets.h"
 #import "SPOSInfo.h"
+#endif
 
 #import <Security/Security.h>
 #import <CoreFoundation/CoreFoundation.h>
@@ -52,13 +54,122 @@ static void SPKeychainReportErrorWithAlert(NSString *title, NSString *message, B
 		reporter(title, message);
 		return;
 	}
+#if TARGET_OS_IPHONE
+	// Sequel Plus for iPad: the error reporter is the only UI path (the app sets one)
+	(void)alert;
+	NSLog(@"%@: %@", title, message);
+#else
 	if (alert) SPOnewayAlertSheet(title, [NSApp mainWindow], message);
+#endif
 }
 
+#if !TARGET_OS_IPHONE
 static void SPKeychainReportError(NSString *title, NSString *message)
 {
 	SPKeychainReportErrorWithAlert(title, message, YES);
 }
+#endif
+
+#if TARGET_OS_IPHONE
+/**
+ * Sequel Plus for iPad: the Keychain SPKeychain uses when no test backend is set — the iOS Keychain through SecItem.
+ * Generic-password items: service = name, account = account, the label kept, readable after the first unlock (sync
+ * and tunnels may run while the device is locked). No call shows any UI. The legacy SecKeychain* API is macOS-only.
+ */
+@interface SPKeychainSecItemBackend : NSObject <SPKeychainBackend>
+@end
+
+@implementation SPKeychainSecItemBackend
+
+static NSMutableDictionary *SPKeychainItemQuery(NSString *name, NSString *account)
+{
+	return [NSMutableDictionary dictionaryWithDictionary:@{
+		(id)kSecClass: (id)kSecClassGenericPassword,
+		(id)kSecAttrService: name ? name : @"",
+		(id)kSecAttrAccount: account ? account : @"",
+	}];
+}
+
+static void SPKeychainQueryWithoutUI(NSMutableDictionary *query)
+{
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+	[query setObject:(id)kSecUseAuthenticationUIFail forKey:(id)kSecUseAuthenticationUI];
+#pragma clang diagnostic pop
+}
+
+- (OSStatus)keychainCopyPassword:(NSString **)password forName:(NSString *)name account:(NSString *)account allowUI:(BOOL)allowUI
+{
+	NSMutableDictionary *query = SPKeychainItemQuery(name, account);
+	[query setObject:(id)kCFBooleanTrue forKey:(id)kSecReturnData];
+	[query setObject:(id)kSecMatchLimitOne forKey:(id)kSecMatchLimit];
+	if (!allowUI) SPKeychainQueryWithoutUI(query);
+
+	CFTypeRef result = NULL;
+	OSStatus status = SecItemCopyMatching((CFDictionaryRef)query, &result);
+	if (status == errSecSuccess) {
+		NSString *value = nil;
+		if (result && CFGetTypeID(result) == CFDataGetTypeID()) {
+			value = [[[NSString alloc] initWithData:(NSData *)result encoding:NSUTF8StringEncoding] autorelease];
+		}
+		if (!value) status = errSecDecode;
+		else if (password) *password = value;
+	}
+	if (result) CFRelease(result);
+	return status;
+}
+
+- (BOOL)keychainItemExistsForName:(NSString *)name account:(NSString *)account
+{
+	NSMutableDictionary *query = SPKeychainItemQuery(name, account);
+	[query setObject:(id)kCFBooleanTrue forKey:(id)kSecReturnAttributes];
+	[query setObject:(id)kSecMatchLimitOne forKey:(id)kSecMatchLimit];
+	SPKeychainQueryWithoutUI(query);
+
+	CFTypeRef result = NULL;
+	BOOL found = SecItemCopyMatching((CFDictionaryRef)query, &result) == errSecSuccess;
+	if (result) CFRelease(result);
+	return found;
+}
+
+- (OSStatus)keychainAddPassword:(NSString *)password forName:(NSString *)name account:(NSString *)account label:(NSString *)label
+{
+	NSData *data = [password dataUsingEncoding:NSUTF8StringEncoding];
+	if (!data) return errSecParam;
+	NSMutableDictionary *item = SPKeychainItemQuery(name, account);
+	[item setObject:(label ? label : @"") forKey:(id)kSecAttrLabel];
+	[item setObject:data forKey:(id)kSecValueData];
+	[item setObject:(id)kSecAttrAccessibleAfterFirstUnlock forKey:(id)kSecAttrAccessible];
+	return SecItemAdd((CFDictionaryRef)item, NULL);
+}
+
+- (OSStatus)keychainDeleteForName:(NSString *)name account:(NSString *)account
+{
+	return SecItemDelete((CFDictionaryRef)SPKeychainItemQuery(name, account));
+}
+
+- (OSStatus)keychainUpdateName:(NSString *)name account:(NSString *)account toName:(NSString *)newName account:(NSString *)newAccount password:(NSString *)password
+{
+	NSData *data = [(password ? password : @"") dataUsingEncoding:NSUTF8StringEncoding];
+	if (!data) return errSecParam;
+	NSDictionary *changes = @{
+		(id)kSecAttrService: newName ? newName : @"",
+		(id)kSecAttrAccount: newAccount ? newAccount : @"",
+		(id)kSecValueData: data,
+	};
+	return SecItemUpdate((CFDictionaryRef)SPKeychainItemQuery(name, account), (CFDictionaryRef)changes);
+}
+
+@end
+
+static id<SPKeychainBackend> SPKeychainSystemBackend(void)
+{
+	static SPKeychainSecItemBackend *backend = nil;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{ backend = [[SPKeychainSecItemBackend alloc] init]; });
+	return backend;
+}
+#endif
 
 @interface SPKeychain ()
 + (id<SPKeychainBackend>)backend;
@@ -121,6 +232,9 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 	@synchronized ([SPKeychain class]) {
 		backend = [[SPKeychainBackendInstance retain] autorelease];
 	}
+#if TARGET_OS_IPHONE
+	if (!backend) backend = SPKeychainSystemBackend(); // the iOS Keychain (SecItem) unless a test set one
+#endif
 	return backend;
 }
 
@@ -146,6 +260,15 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 	dispatch_once(&once, ^{ bracketLock = [[NSRecursiveLock alloc] init]; });
 
 	[bracketLock lock];
+#if TARGET_OS_IPHONE
+	// iOS has no process-wide Keychain interaction switch; the backend's reads ask for no UI themselves
+	@try {
+		block();
+	}
+	@finally {
+		[bracketLock unlock];
+	}
+#else
 	Boolean previous = true;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -159,6 +282,7 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 #pragma clang diagnostic pop
 		[bracketLock unlock];
 	}
+#endif
 }
 
 /**
@@ -166,9 +290,20 @@ static void SPKeychainReportError(NSString *title, NSString *message)
  */
 - (NSString *)passwordSilentlyForName:(NSString *)name account:(NSString *)account status:(OSStatus *)status
 {
+#if TARGET_OS_IPHONE
+	// No SecKeychainRef on iOS: the backend (the iOS Keychain, or a test's) reads it without UI
+	if (!name) name = @"";
+	if (!account) account = @"";
+	NSString *password = nil;
+	OSStatus found = [[SPKeychain backend] keychainCopyPassword:&password forName:name account:account allowUI:NO];
+	if (status) *status = found;
+	return (found == errSecSuccess) ? password : nil;
+#else
 	return [self passwordSilentlyForName:name account:account keychain:NULL status:status];
+#endif
 }
 
+#if !TARGET_OS_IPHONE
 - (NSString *)passwordSilentlyForName:(NSString *)name account:(NSString *)account keychain:(SecKeychainRef)keychain status:(OSStatus *)status
 {
 	if (!name) name = @"";
@@ -212,6 +347,7 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 	if (status) *status = found;
 	return password;
 }
+#endif
 
 #pragma mark - Keychain access
 
@@ -260,6 +396,14 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 		return;
 	}
 
+#if TARGET_OS_IPHONE
+	// Sequel Plus for iPad: +backend is never nil here, so failures go to the error reporter (the only UI path)
+	OSStatus status = [self addPasswordSilently:password forName:name account:account withLabel:label];
+	if (status != noErr && status != errSecDuplicateItem) {
+		SPKeychainReportErrorWithAlert(NSLocalizedString(@"Error adding password to Keychain", @"error adding password to keychain message"),
+			[NSString stringWithFormat:NSLocalizedString(@"An error occured while trying to add the password to your Keychain. Repairing your Keychain might resolve this, but if it doesn't please report it to the Sequel Pro team, supplying the error code %i.", @"error adding password to keychain informative message"), (int)status], NO);
+	}
+#else
 	BOOL tested = [SPKeychain backend] != nil;
 	OSStatus status = [self addPasswordSilently:password forName:name account:account withLabel:label];
 	if (status != noErr && status != errSecDuplicateItem && !tested) {
@@ -269,15 +413,18 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 			[NSString stringWithFormat:NSLocalizedString(@"An error occured while trying to add the password to your Keychain. Repairing your Keychain might resolve this, but if it doesn't please report it to the Sequel Pro team, supplying the error code %i.", @"error adding password to keychain informative message"), status]
 		);
 	}
+#endif
 }
 
 - (OSStatus)addPasswordSilently:(NSString *)password forName:(NSString *)name account:(NSString *)account withLabel:(NSString *)label
 {
+#if !TARGET_OS_IPHONE
 	OSStatus status;
 	SecTrustedApplicationRef sequelProRef, sequelProHelperRef;
 	SecAccessRef passwordAccessRef = NULL;
 	SecKeychainAttribute attributes[4];
 	SecKeychainAttributeList attList;
+#endif
 
 	if (!password) return errSecParam;
 	if (!name) name = @"";
@@ -290,6 +437,9 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 		return [backend keychainAddPassword:password forName:name account:account label:label];
 	}
 
+#if TARGET_OS_IPHONE
+	return errSecUnimplemented; // not reached: +backend is never nil on iOS
+#else
 	// Check if password already exists before adding
 	if ([self passwordExistsForName:name account:account]) return errSecDuplicateItem;
 
@@ -339,6 +489,7 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 
 	if (status != noErr) NSLog(@"Error (%i) while trying to add password for name: %@ account: %@", (int)status, name, account);
 	return status;
+#endif
 }
 
 /**
@@ -348,9 +499,11 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 {
 	OSStatus status;
 	
+#if !TARGET_OS_IPHONE
 	void *passwordData;
 	UInt32 passwordLength;
 	SecKeychainItemRef itemRef;
+#endif
 	NSString *password = nil;
 
 	// Check supplied variables and replaces nils with empty strings
@@ -366,6 +519,9 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 		return (status == errSecSuccess) ? password : nil;
 	}
 
+#if TARGET_OS_IPHONE
+	return nil; // not reached: +backend is never nil on iOS
+#else
 	status = SecKeychainFindGenericPassword(
 											NULL,									// default keychain
 											(UInt32)strlen([name UTF8String]),		// length of service name (bytes)
@@ -395,6 +551,7 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 	}
 
 	return password;
+#endif
 }
 
 /**
@@ -402,8 +559,10 @@ static void SPKeychainReportError(NSString *title, NSString *message)
  */
 - (void)deletePasswordForName:(NSString *)name account:(NSString *)account
 {
+#if !TARGET_OS_IPHONE
 	OSStatus status;
 	SecKeychainItemRef itemRef = nil;
+#endif
 
 	// Check supplied variables and replaces nils with empty strings
 	if (!name) name = @"";
@@ -421,6 +580,7 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 		return;
 	}
 
+#if !TARGET_OS_IPHONE
 	// Check if password already exists before deleting
 	if ([self passwordExistsForName:name account:account]) {
 		status = SecKeychainFindGenericPassword(
@@ -444,6 +604,7 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 		
 		if (itemRef) CFRelease(itemRef);
 	}
+#endif
 }
 
 /**
@@ -460,6 +621,9 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 	id<SPKeychainBackend> backend = [SPKeychain backend];
 	if (backend) return [backend keychainItemExistsForName:name account:account];
 
+#if TARGET_OS_IPHONE
+	return NO; // not reached: +backend is never nil on iOS
+#else
 	// "kSecClassGenericPassword" was introduced with the 10.7 SDK.
 	// It won't work on 10.6 either (meaning this code never matches properly there).
 	if([SPOSInfo isOSVersionAtLeastMajor:10 minor:7 patch:0]) {
@@ -513,6 +677,7 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 	if (search) CFRelease(search);
 
 	return (numberOfItemsFound > 0);
+#endif
 }
 
 /**
@@ -534,6 +699,9 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 	id<SPKeychainBackend> backend = [SPKeychain backend];
 	if (backend) return [backend keychainUpdateName:name account:account toName:newName account:newAccount password:password];
 
+#if TARGET_OS_IPHONE
+	return errSecUnimplemented; // not reached: +backend is never nil on iOS
+#else
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 	SecKeychainItemRef itemRef = NULL;
@@ -554,6 +722,7 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 #pragma clang diagnostic pop
 
 	return status;
+#endif
 }
 
 /**
@@ -564,9 +733,11 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 - (void)updateItemWithName:(NSString *)name account:(NSString *)account toName:(NSString *)newName account:(NSString *)newAccount password:(NSString *)password
 {
 	OSStatus status;
+#if !TARGET_OS_IPHONE
 	SecKeychainItemRef itemRef;
 	SecKeychainAttribute attributes[2];
 	SecKeychainAttributeList attList;
+#endif
 
 	if (!name) name = @"";
 	if (!account) account = @"";
@@ -602,6 +773,7 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 		return;
 	}
 
+#if !TARGET_OS_IPHONE
 	// Retrieve a reference to the keychain item
 	status = SecKeychainFindGenericPassword(NULL,														// Default keychain
 											(UInt32)strlen([name UTF8String]), [name UTF8String],		// Service name and length
@@ -649,6 +821,7 @@ static void SPKeychainReportError(NSString *title, NSString *message)
 			[NSString stringWithFormat:NSLocalizedString(@"An error occured while trying to update the Keychain item. Repairing your Keychain might resolve this, but if it doesn't please report it to the Sequel Pro team, supplying the error code %i.", @"error updating keychain item informative message"), status]
 		);
 	}
+#endif
 }
 
 /**

@@ -10,6 +10,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// The start of every request's User-Agent (the app's version follows): which client is talking to the service.
+#if TARGET_OS_IPHONE
+#define SPSyncUserAgentPrefix @"SequelPlus-iPad/"
+#else
+#define SPSyncUserAgentPrefix @"SequelPlus-Mac/"
+#endif
+
 /// userInfo key of an SPSyncErrorDomain error built from a server answer: the server's "error" code (e.g. "bad-refresh").
 extern __attribute__((visibility("default"))) NSString * const SPSyncServerErrorKey;
 /// userInfo key on a 409 "conflict": the server's current version of the item (the answer's "item" dictionary).

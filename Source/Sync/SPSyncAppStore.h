@@ -15,12 +15,16 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+#if TARGET_OS_IPHONE
+// SPSyncFavoritesControllerStore (over the Mac's SPFavoritesController) is Mac-only
+#else
 /// SPFavoritesController's favorites (-favoritesSectionCopy, -replaceFavoritesSection:ifUnchangedSince:, the file).
 __attribute__((visibility("default")))
 @interface SPSyncFavoritesControllerStore : NSObject <SPSyncLocalStore>
 /// Writes the in-memory favorites before a pass (the engine backs up the file before destructive writes).
 - (void)prepareForSync;
 @end
+#endif
 
 /// The Query tabs' favorites lists sync reads and writes: MySQL's global favorites (the queryFavorites preference;
 /// favorites saved in a .spf file aren't synced) and PostgreSQL's (SPPostgresQueryStore). A write posts what the open

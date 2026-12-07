@@ -20,7 +20,11 @@
 #import "SPQueryScriptStore.h"
 #import "SPSequelPlusMigration.h"
 #import "SPConstants.h"
+#if TARGET_OS_IPHONE
+#import <UIKit/UIKit.h>
+#else
 #import <AppKit/AppKit.h>
+#endif
 #import <CommonCrypto/CommonDigest.h>
 
 NSString * const SPSyncDefaultServerURL = @"https://sync.hklobster.com";
@@ -107,10 +111,17 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	NSDate *_lastPassStartedAt; // the latest automatic check's reference (with lastSyncDate)
 	NSDictionary<NSString *, NSString *> *_scriptItemIDs;
 	BOOL _installedBackupHandler;
+#if TARGET_OS_IPHONE
+	NSString *_systemDeviceName; // UIDevice's name, read on the main thread at init (UIDevice is main-thread API)
+#endif
 }
 
 #pragma mark - Setup
 
+#if TARGET_OS_IPHONE
+// Sequel Plus for iPad: no shared service (its favorites store is the iPad's own): the app makes one with
+// -initWithDirectory:credentialStore:transport:favorites:
+#else
 + (instancetype)sharedService
 {
 	static SPSyncService *shared = nil;
@@ -130,6 +141,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	});
 	return shared;
 }
+#endif
 
 - (instancetype)initWithDirectory:(NSURL *)directory credentialStore:(id<SPSyncCredentialStore>)credentialStore
                         transport:(SPSyncTransport)transport favorites:(id<SPSyncLocalStore>)favorites
@@ -148,7 +160,14 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 		_unreadableFavoriteNames = @[];
 		_keychain = [[SPKeychain alloc] init];
 		_keychain.bypassesRouter = YES;
+#if TARGET_OS_IPHONE
+		// An iPad app is usually suspended (and may be killed) in the background, without a terminate notification
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(applicationWillTerminate:) name:UIApplicationWillTerminateNotification object:nil];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(applicationWillTerminate:) name:UIApplicationDidEnterBackgroundNotification object:nil];
+		_systemDeviceName = [NSThread isMainThread] ? [UIDevice currentDevice].name : nil;
+#else
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(applicationWillTerminate:) name:NSApplicationWillTerminateNotification object:nil];
+#endif
 	}
 	return self;
 }
@@ -176,8 +195,13 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 - (NSString *)currentDeviceName
 {
 	if (self.deviceName.length) return self.deviceName;
+#if TARGET_OS_IPHONE
+	NSString *name = _systemDeviceName;
+	return name.length ? name : @"iPad";
+#else
 	NSString *name = [[NSHost currentHost] localizedName];
 	return name.length ? name : @"Mac";
+#endif
 }
 
 #pragma mark - Account (main thread → queue)
@@ -1006,6 +1030,9 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 {
 	BOOL want = self.signedIn && self.syncQueryScripts && self.queryScriptStore;
 	if (want && !_installedBackupHandler) {
+#if TARGET_OS_IPHONE
+		// Sequel Plus for iPad has no Query editor autosaver (SPQueryScriptAutosaver is AppKit)
+#else
 		__weak SPSyncService *weakSelf = self;
 		SPSyncBackups *backups = _backups;
 		[SPQueryScriptAutosaver setDefaultBackupText:^(NSString *text, NSString *key) {
@@ -1013,9 +1040,12 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 			if (!service || !text.length || !key.length) return;
 			[backups backupText:text name:[service backupNameForScriptKey:key]];
 		}];
+#endif
 		_installedBackupHandler = YES;
 	} else if (!want && _installedBackupHandler) {
+#if !TARGET_OS_IPHONE
 		[SPQueryScriptAutosaver setDefaultBackupText:nil];
+#endif
 		_installedBackupHandler = NO;
 	}
 }
@@ -1183,6 +1213,9 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 - (BOOL)syncEngine:(SPSyncEngine *)engine shouldDeleteFavoriteNames:(NSArray<NSString *> *)names ofTotal:(NSUInteger)total
 {
 	if (self.deletionPresenter) return self.deletionPresenter(names, total);
+#if TARGET_OS_IPHONE
+	return NO; // Sequel Plus for iPad always sets deletionPresenter; without one: Keep Them
+#else
 	if (SPSequelPlusIsRunningTests()) return NO;
 
 	NSAlert *alert = [[NSAlert alloc] init];
@@ -1192,11 +1225,15 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	[alert addButtonWithTitle:NSLocalizedString(@"Keep Them", @"sync: deletion guard keep")];
 	[alert addButtonWithTitle:NSLocalizedString(@"Remove", @"sync: deletion guard remove")];
 	return [alert runModal] == NSAlertSecondButtonReturn;
+#endif
 }
 
 - (BOOL)syncEngine:(SPSyncEngine *)engine shouldRemoveFavoriteNames:(NSArray<NSString *> *)names fromAccountOfTotal:(NSUInteger)total
 {
 	if (self.removalPresenter) return self.removalPresenter(names, total);
+#if TARGET_OS_IPHONE
+	return NO; // Sequel Plus for iPad always sets removalPresenter; without one: Restore Them
+#else
 	if (SPSequelPlusIsRunningTests()) return NO;
 
 	NSAlert *alert = [[NSAlert alloc] init];
@@ -1206,11 +1243,15 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 	[alert addButtonWithTitle:NSLocalizedString(@"Restore Them", @"sync: outgoing deletion guard restore")];
 	[alert addButtonWithTitle:NSLocalizedString(@"Remove", @"sync: outgoing deletion guard remove")];
 	return [alert runModal] == NSAlertSecondButtonReturn;
+#endif
 }
 
 - (SPSyncFirstSyncChoice)syncEngineFirstSyncChoice:(SPSyncEngine *)engine localCount:(NSUInteger)localCount accountCount:(NSUInteger)accountCount
 {
 	if (self.firstSyncPresenter) return self.firstSyncPresenter(localCount, accountCount);
+#if TARGET_OS_IPHONE
+	return SPSyncFirstSyncChoiceCancel; // Sequel Plus for iPad always sets firstSyncPresenter; without one: Cancel
+#else
 	if (SPSequelPlusIsRunningTests()) return SPSyncFirstSyncChoiceMerge;
 
 	NSAlert *alert = [[NSAlert alloc] init];
@@ -1226,6 +1267,7 @@ static NSString *SPSyncSHA256Hex(NSString *string)
 		case NSAlertThirdButtonReturn: return SPSyncFirstSyncChoiceUseAccount;
 		default: return SPSyncFirstSyncChoiceCancel;
 	}
+#endif
 }
 
 @end

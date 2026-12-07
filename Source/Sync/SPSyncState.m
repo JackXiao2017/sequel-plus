@@ -5,7 +5,11 @@
 
 #import "SPSyncState.h"
 #import "SPSyncCrypto.h"
+#if TARGET_OS_IPHONE
+#import "SPSequelPlusMigration.h"
+#else
 #import "SPFileManagerAdditions.h"
+#endif
 #import "SPConstants.h"
 #import <fcntl.h>
 #import <unistd.h>
@@ -67,10 +71,21 @@ static BOOL SPSyncWritePrivateFile(NSString *path, NSData *data, NSError **error
 
 + (NSURL *)defaultDirectory:(NSError **)error
 {
+#if TARGET_OS_IPHONE
+	// Sequel Plus for iPad: …/Application Support/Sequel Plus/Data/Sync (SPFileManagerAdditions is the Mac's)
+	NSFileManager *fm = [NSFileManager defaultManager];
+	NSURL *support = [fm URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:error];
+	if (!support) return nil;
+	NSURL *data = [[support URLByAppendingPathComponent:SPSequelPlusSupportFolderName isDirectory:YES] URLByAppendingPathComponent:SPDataSupportFolder isDirectory:YES];
+	if (![fm createDirectoryAtURL:data withIntermediateDirectories:YES attributes:nil error:error]) return nil;
+	NSURL *dir = [data URLByAppendingPathComponent:@"Sync" isDirectory:YES];
+	return SPSyncMakePrivateDirectory(dir, error) ? dir : nil;
+#else
 	NSString *base = [[NSFileManager defaultManager] applicationSupportDirectoryForSubDirectory:SPDataSupportFolder createIfNotExists:YES error:error];
 	if (!base) return nil;
 	NSURL *dir = [NSURL fileURLWithPath:[base stringByAppendingPathComponent:@"Sync"] isDirectory:YES];
 	return SPSyncMakePrivateDirectory(dir, error) ? dir : nil;
+#endif
 }
 
 - (instancetype)initWithDirectory:(NSURL *)directory vaultKey:(NSData *)vaultKey
