@@ -34,6 +34,13 @@
 #include <pthread.h>
 #include <SystemConfiguration/SCNetworkReachability.h>
 #import "SPMySQLUtilities.h"
+#include <TargetConditionals.h>
+
+#if TARGET_OS_IPHONE
+// iPadOS: AppKit's NSModalPanelRunLoopMode doesn't exist; the main-thread waits below run the default mode,
+// which is where performSelectorOnMainThread: calls (common modes) are delivered on iOS
+#define NSModalPanelRunLoopMode NSDefaultRunLoopMode
+#endif
 
 // Thread flag constant
 static pthread_key_t mySQLThreadInitFlagKey;

@@ -30,6 +30,7 @@
 
 #import "Delegate & Proxy.h"
 #import "SPMySQL Private APIs.h"
+#include <TargetConditionals.h>
 
 @implementation SPMySQLConnection (Delegate_and_Proxy)
 
@@ -150,8 +151,12 @@
 	// Otherwise call ourself on the main thread, waiting until the reply is received.
 	} else {
 
+#if TARGET_OS_IPHONE
+		// iPadOS: no AppKit modal windows to wait for
+#else
 		// First check whether the application is in a modal state; if so, wait
 		while ([NSApp modalWindow]) usleep(100000);
+#endif
 
 		[self performSelectorOnMainThread:@selector(_delegateDecisionForLostConnection) withObject:nil waitUntilDone:YES];
 		[delegateDecisionLock lock];
