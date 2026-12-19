@@ -123,6 +123,72 @@ BOOL SPPlaceUsersToolbarItemAfterTransferIfNeeded(NSToolbar *toolbar, NSUserDefa
 	return changed;
 }
 
+/// One table for the ER Diagram image: a box, a filled header and one row line.
+static void SPDrawERDiagramTable(NSRect r)
+{
+	NSBezierPath *box = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(r, 0.65, 0.65) xRadius:1.5 yRadius:1.5];
+	[box setLineWidth:1.3];
+	[box stroke];
+	NSRectFill(NSMakeRect(NSMinX(r) + 0.65, NSMaxY(r) - 3.3, NSWidth(r) - 1.3, 2.65));
+	NSBezierPath *row = [NSBezierPath bezierPath];
+	[row moveToPoint:NSMakePoint(NSMinX(r) + 2.5, NSMinY(r) + 3)];
+	[row lineToPoint:NSMakePoint(NSMaxX(r) - 2.5, NSMinY(r) + 3)];
+	[row setLineWidth:1];
+	[row stroke];
+}
+
+NSImage *SPERDiagramToolbarImage(void)
+{
+	// Drawn (no SF Symbol before macOS 13 looks like it): a table top left, one bottom right, joined by a key line
+	NSImage *image = [NSImage imageWithSize:NSMakeSize(24, 24) flipped:NO drawingHandler:^BOOL(NSRect dstRect) {
+		[[NSColor blackColor] set];
+		SPDrawERDiagramTable(NSMakeRect(1.5, 12, 10, 10));
+		SPDrawERDiagramTable(NSMakeRect(12.5, 2, 10, 10));
+		NSBezierPath *line = [NSBezierPath bezierPath];
+		[line moveToPoint:NSMakePoint(11.5, 17)];
+		[line lineToPoint:NSMakePoint(17.5, 17)];
+		[line lineToPoint:NSMakePoint(17.5, 12)];
+		[line setLineWidth:1.3];
+		[line stroke];
+		return YES;
+	}];
+	[image setTemplate:YES];
+	return image;
+}
+
+BOOL SPInsertERDiagramToolbarItemIfNeeded(NSToolbar *toolbar, NSUserDefaults *defaults)
+{
+	if (!toolbar || [defaults boolForKey:SPToolbarERDiagramItemAdded]) return NO;
+
+	NSArray *identifiers = [[toolbar items] valueForKey:@"itemIdentifier"];
+
+	// No items yet: the layout isn't loaded (a toolbar loads it once it is in a window)
+	if (![identifiers count]) return NO;
+
+	BOOL inserted = NO;
+
+	if (![identifiers containsObject:SPMainToolbarERDiagram]) {
+		NSUInteger index = NSNotFound;
+		for (NSString *anchor in @[SPMainToolbarUserManager, SPMainToolbarTransfer, SPMainToolbarCustomQuery]) {
+			index = [identifiers indexOfObject:anchor];
+			if (index != NSNotFound) break;
+		}
+		if (index != NSNotFound) {
+			index++;
+		}
+		else {
+			index = [identifiers indexOfObject:SPMainToolbarShowConsole];
+			if (index == NSNotFound) index = [identifiers count];
+		}
+		[toolbar insertItemWithItemIdentifier:SPMainToolbarERDiagram atIndex:(NSInteger)index];
+		inserted = YES;
+	}
+
+	[defaults setBool:YES forKey:SPToolbarERDiagramItemAdded];
+
+	return inserted;
+}
+
 @implementation SPDisabledToolbarItem
 
 - (void)setEnabled:(BOOL)enabled

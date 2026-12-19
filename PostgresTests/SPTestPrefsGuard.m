@@ -8,6 +8,7 @@
 NSString * const SPTestTransferAddedKey = @"SPToolbarTransferItemAdded";
 NSString * const SPTestTransferMovedKey = @"SPToolbarTransferItemMovedAfterQuery";
 NSString * const SPTestUsersPlacedKey = @"SPToolbarUsersItemPlacedAfterTransfer";
+NSString * const SPTestERDiagramAddedKey = @"SPToolbarERDiagramItemAdded";
 NSString * const SPTestUpdateAutomaticChecksKey = @"SPUpdateAutomaticChecks";
 NSString * const SPTestSelectLastFavoriteUsedKey = @"SelectLastFavoriteUsed";
 NSString * const SPTestDefaultFavoriteKey = @"DefaultFavorite";
@@ -189,6 +190,7 @@ static NSString *SPTestQueryStoreDirectory = nil;
 	domain[SPTestTransferAddedKey] = @YES;
 	domain[SPTestTransferMovedKey] = @YES;
 	domain[SPTestUsersPlacedKey] = @YES;
+	domain[SPTestERDiagramAddedKey] = @YES;
 	domain[SPTestUpdateAutomaticChecksKey] = @NO;
 	domain[SPTestSelectLastFavoriteUsedKey] = @NO;
 	domain[SPTestDefaultFavoriteKey] = @0;

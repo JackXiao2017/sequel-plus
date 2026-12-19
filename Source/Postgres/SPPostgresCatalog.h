@@ -2,6 +2,7 @@
 
 @class PGPostgresConnection;
 @class SPConnectionSummary;
+@class SPERDiagram;
 
 /// Catalog queries that feed the Postgres window's database/schema/table lists, and the Database menu's (read-only,
 /// except the database changes and -signalProcess:terminate:error:).
@@ -53,6 +54,10 @@ __attribute__((visibility("default")))
 /// v, m, f), by relation name, each in column order (no dropped or system columns). One query (the Query editor's
 /// completion).
 - (NSDictionary<NSString *, NSArray<NSString *> *> *)columnNamesByRelationInSchema:(NSString *)schema error:(NSError **)error;
+
+/// Database ▸ Show ER Diagram…: schema's tables and partitioned tables (not their partitions, not views) with their
+/// columns, and the foreign keys between them (a key to another schema is left out). nil with *error when a query fails.
+- (SPERDiagram *)erDiagramInSchema:(NSString *)schema error:(NSError **)error;
 
 /**
  * Sends `CREATE DATABASE <quoted name>` (owner: the connected user; the server's default template and encoding).

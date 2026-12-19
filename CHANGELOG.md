@@ -6,6 +6,17 @@ Upgrading from 2.0.7.
 
 - Version **2.0.8**.
 
+### MySQL and PostgreSQL: ER diagram
+- **Database ▸ Show ER Diagram…** opens a window with the selected database's tables (in a PostgreSQL tab, the selected schema's), each with its columns and their types, and a line for each foreign key: a crow's foot at the referencing column, a bar at the referenced one. **PK** and **FK** mark key columns. Views, PostgreSQL partitions and keys to another database or schema are left out.
+- The toolbar has an **ER Diagram** button right after **Users** that does the same. A toolbar layout you saved earlier gets it once; if you remove or move it with Customize Toolbar, that sticks.
+- Tables are laid out automatically: referenced tables to the left of the tables that reference them, tables without foreign keys after the rest. Drag a table to move it; **Arrange** lays them out again. Click a table to highlight its foreign keys.
+- **Find Table** jumps to a table by name. Zoom in and out, or **Zoom to Fit** to see the whole diagram. **Reload** reads the tables again.
+- **Export…** saves the diagram as a PNG (at double resolution) or a PDF, always light, without the selection.
+- The diagram is read in the background, so the tab stays usable. It is read-only: nothing is changed in the database. Closing the tab closes its diagram windows.
+
+### MySQL: Delete Database asks for the name
+- **Database ▸ Delete Database…** in a MySQL tab now asks you to type the database's name, as PostgreSQL's does. **Delete** stays disabled until the name matches exactly, and **Cancel** deletes nothing. It was a Delete / Cancel alert.
+
 ### MySQL and PostgreSQL: mark a connection as production
 - The connection editor has a **Production** checkbox under the colour, on the Standard, Socket and SSH tabs, for MySQL and PostgreSQL favorites. It is saved with the favorite.
 - A production favorite shows a red **PRODUCTION** badge in the favorites list. While it is open, its tab is red, its name starts with "PRODUCTION · ", and a red PRODUCTION band with the connection's name runs under the title bar, so a production database is hard to mistake for a test one. Saved sessions keep the flag.

@@ -92,6 +92,9 @@
 #import "SPLoadingSheet.h"
 #import "SPMainToolbar.h"
 #import "Postgres/SPPostgresNameSheet.h"
+#import "ERDiagram/SPERDiagram.h"
+#import "ERDiagram/SPERDiagramMySQLReader.h"
+#import "ERDiagram/SPERDiagramWindowController.h"
 
 #import <SPMySQL/SPMySQL.h>
 
@@ -999,6 +1002,28 @@ static BOOL isOSAtLeast10_14;
 		// Only the typed name, and only while that database is still the selected one
 		if (![name isEqualToString:database] || ![[self database] isEqualToString:database]) return;
 		[self _removeDatabase];
+	}];
+}
+
+/**
+ * Database ▸ Show ER Diagram…: the selected database's tables and foreign keys in a window of its own, read from
+ * information_schema off the main thread on this tab's connection (as the User Manager's check is). The tab closing
+ * closes it (-parentTabDidClose).
+ */
+- (IBAction)showERDiagram:(id)sender
+{
+	if (![[self database] length] || ![mySQLConnection isConnected]) return;
+	NSString *database = [[[self database] copy] autorelease];
+	SPMySQLConnection *connection = mySQLConnection; // retained by the loader while the window is open
+	NSString *title = [NSString stringWithFormat:NSLocalizedString(@"ER Diagram — %@", @"ER diagram window title: the database (MySQL) or database.schema (PostgreSQL)"), database];
+	[SPERDiagramWindowController showDiagramWithTitle:title owner:self key:database loader:^(SPERDiagramLoadCompletion done) {
+		dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+			NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+			NSError *error = nil;
+			SPERDiagram *diagram = [SPERDiagramMySQLReader diagramForDatabase:database connection:connection error:&error];
+			done(diagram, error);
+			[pool drain];
+		});
 	}];
 }
 
@@ -3788,6 +3813,9 @@ static BOOL isOSAtLeast10_14;
 		
 	}
 
+	// Database ▸ Show ER Diagram…: a database selected on a live connection
+	if (action == @selector(showERDiagram:)) return [[self database] length] && [mySQLConnection isConnected];
+
 	// Database specific actions
 	if (action == @selector(import:)               ||
 		action == @selector(removeDatabase:)       ||
@@ -4196,6 +4224,9 @@ static BOOL isOSAtLeast10_14;
 	else if ([itemIdentifier isEqualToString:SPMainToolbarTransfer]) {
 		action = @selector(showTransfer:);
 	}
+	else if ([itemIdentifier isEqualToString:SPMainToolbarERDiagram]) {
+		action = @selector(showERDiagram:);
+	}
 
 	if (action) {
 		[toolbarItem setTarget:self];
@@ -4270,6 +4301,9 @@ static BOOL isOSAtLeast10_14;
 
 	// Transfer: a database selected, nothing else on the window
 	if ([identifier isEqualToString:SPMainToolbarTransfer]) return [self _canShowTransfer];
+
+	// ER Diagram: as Database ▸ Show ER Diagram… (a database selected on a live connection)
+	if ([identifier isEqualToString:SPMainToolbarERDiagram]) return [[self database] length] && [mySQLConnection isConnected];
 
 	// Show console item
 	if ([identifier isEqualToString:SPMainToolbarShowConsole]) {
@@ -4413,6 +4447,9 @@ static BOOL isOSAtLeast10_14;
 
 - (void)parentTabDidClose
 {
+	// Its ER diagram windows (their loaders read on this tab's connection)
+	[SPERDiagramWindowController closeDiagramsOfOwner:self];
+
 	// An edit of the Custom Query editor not saved yet
 	[queryScriptAutosaver invalidate];
 
@@ -4490,6 +4527,8 @@ static BOOL isOSAtLeast10_14;
 	SPMoveTransferToolbarItemAfterQueryIfNeeded(mainToolbar, prefs);
 	// and, once, Users goes right after Transfer (added to a layout that lacks it)
 	SPPlaceUsersToolbarItemAfterTransferIfNeeded(mainToolbar, prefs);
+	// and, once, ER Diagram goes right after Users (a layout saved before it existed lacks it)
+	SPInsertERDiagramToolbarItemIfNeeded(mainToolbar, prefs);
 
 	// Compact title and toolbar layout, kept centered as the window resizes
 	[parentWindow sp_useExpandedCompactToolbar];

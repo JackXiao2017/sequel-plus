@@ -30,6 +30,7 @@ static NSString * const SPParityRelations = @"SwitchToTableRelationsToolbarItemI
 static NSString * const SPParityTriggers = @"SwitchToTableTriggersToolbarItemIdentifier";
 static NSString * const SPParityUsers = @"SwitchToUserManagerToolbarItemIdentifier";
 static NSString * const SPParityTransfer = @"TransferToolbarItemIdentifier";
+static NSString * const SPParityERDiagram = @"ERDiagramToolbarItemIdentifier";
 
 @interface NSObject (SPToolbarParityTestsMySQL)
 - (NSToolbarItem *)toolbar:(NSToolbar *)toolbar itemForItemIdentifier:(NSString *)identifier willBeInsertedIntoToolbar:(BOOL)flag;
@@ -277,6 +278,20 @@ static NSData *SPImageData(NSImage *image)
 	XCTAssertEqual([transfer target], mysql);
 	XCTAssertEqualObjects(NSStringFromSelector([transfer action]), @"showTransfer:");
 	XCTAssertFalse([transfer isBordered]);
+
+	// ER Diagram: its own drawing (two tables joined by a key), unbordered at 28 points as Users and Transfer
+	NSToolbarItem *diagram = [mysql toolbar:toolbar itemForItemIdentifier:SPParityERDiagram willBeInsertedIntoToolbar:NO];
+	XCTAssertEqualObjects([diagram class], [NSToolbarItem class]);
+	XCTAssertEqualObjects([diagram label], @"ER Diagram");
+	XCTAssertEqualObjects([diagram paletteLabel], @"ER Diagram");
+	XCTAssertEqualObjects([diagram toolTip], @"Show the tables of this database and the foreign keys between them");
+	XCTAssertEqualObjects(SPImageData([diagram image]), SPImageData(SPCompactToolbarImage(SPERDiagramToolbarImage())));
+	XCTAssertTrue(NSEqualSizes([[diagram image] size], NSMakeSize(24, 24)));
+	XCTAssertTrue([[diagram image] isTemplate]);
+	XCTAssertEqual([diagram target], mysql);
+	XCTAssertEqualObjects(NSStringFromSelector([diagram action]), @"showERDiagram:");
+	XCTAssertFalse([diagram isBordered]);
+	XCTAssertNil([diagram view]);
 
 	XCTAssertNil([mysql toolbar:toolbar itemForItemIdentifier:@"SPNoSuchItem" willBeInsertedIntoToolbar:NO]);
 }

@@ -34,6 +34,8 @@
 #import "SPPostgresConsoleLogger.h"
 #import "SPPostgresCatalog.h"
 #import "SPPostgresNameSheet.h"
+#import "../ERDiagram/SPERDiagram.h"
+#import "../ERDiagram/SPERDiagramWindowController.h"
 #import "SPPostgresAlterDatabaseSheet.h"
 #import "SPPostgresSchemaSheet.h"
 #import "SPPostgresServerListSheet.h"
@@ -1736,6 +1738,8 @@ static BOOL SPPostgresPaneIsInScope(NSString *pane)
 	SPMoveTransferToolbarItemAfterQueryIfNeeded(toolbar, [NSUserDefaults standardUserDefaults]);
 	// and, once, Users goes right after Transfer (added to a layout that lacks it)
 	SPPlaceUsersToolbarItemAfterTransferIfNeeded(toolbar, [NSUserDefaults standardUserDefaults]);
+	// and, once, ER Diagram goes right after Users (a layout saved before it existed lacks it)
+	SPInsertERDiagramToolbarItemIfNeeded(toolbar, [NSUserDefaults standardUserDefaults]);
 
 	// Compact title and toolbar layout, kept centered as the window resizes
 	[parentWindow sp_useExpandedCompactToolbar];
@@ -2042,6 +2046,9 @@ static BOOL SPPostgresPaneIsInScope(NSString *pane)
 {
 	if (tornDown) return;
 	tornDown = YES;
+
+	// Its ER diagram windows (their loaders run on this tab's runner)
+	[SPERDiagramWindowController closeDiagramsOfOwner:self];
 
 	// A deferred sidebar reload's fallback (it retains self)
 	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(_reloadDeferredSidebar) object:nil];
@@ -4336,6 +4343,7 @@ static BOOL SPPostgresPaneIsInScope(NSString *pane)
 		|| action == @selector(showServerVariables:) || action == @selector(showServerProcesses:)) {
 		return [self _canRunDatabaseAction];
 	}
+	if (action == @selector(showERDiagram:)) return [self _canShowERDiagram];
 	if (action == @selector(export:) || action == @selector(exportQueryResult:)) return [self _canImportExport];
 	if (action == @selector(import:)) return [self _canImportExport];
 	if (action == @selector(showTransfer:)) return [self _canShowTransfer];
@@ -4383,7 +4391,7 @@ static BOOL SPPostgresPaneIsInScope(NSString *pane)
 {
 	return @[SPMainToolbarDatabaseSelection, SPMainToolbarHistoryNavigation, SPMainToolbarShowConsole, SPMainToolbarTableStructure,
 			 SPMainToolbarTableContent, SPMainToolbarTableRelations, SPMainToolbarTableTriggers, SPMainToolbarTableInfo, SPMainToolbarCustomQuery,
-			 SPMainToolbarUserManager, SPMainToolbarTransfer];
+			 SPMainToolbarUserManager, SPMainToolbarTransfer, SPMainToolbarERDiagram];
 }
 
 - (NSToolbarItem *)toolbar:(NSToolbar *)theToolbar itemForItemIdentifier:(NSString *)identifier willBeInsertedIntoToolbar:(BOOL)flag
@@ -4459,6 +4467,9 @@ static BOOL SPPostgresPaneIsInScope(NSString *pane)
 	else if ([identifier isEqualToString:SPMainToolbarUserManager]) {
 		action = @selector(showUserManager:);
 	}
+	else if ([identifier isEqualToString:SPMainToolbarERDiagram]) {
+		action = @selector(showERDiagram:);
+	}
 	else if ([identifier isEqualToString:SPMainToolbarClearConsole]) {
 		[item setToolTip:NSLocalizedString(@"Clear the console which shows all PostgreSQL commands performed by Sequel Plus", @"PostgreSQL toolbar: clear console tooltip")];
 	}
@@ -4490,6 +4501,7 @@ static BOOL SPPostgresPaneIsInScope(NSString *pane)
 
 	if ([identifier isEqualToString:SPMainToolbarUserManager]) return [self _canShowUsers];
 	if ([identifier isEqualToString:SPMainToolbarTransfer]) return [self _canShowTransfer];
+	if ([identifier isEqualToString:SPMainToolbarERDiagram]) return [self _canShowERDiagram];
 	// The control's segments follow -_updateHistoryControl; the item itself is off while the scope holds History back
 	if ([identifier isEqualToString:SPMainToolbarHistoryNavigation]) return !tornDown && SPPostgresFeatureIsAvailable(SPPostgresFeatureTableHistory);
 
@@ -4789,6 +4801,36 @@ static BOOL SPPostgresPaneIsInScope(NSString *pane)
 				 failureTitle:[NSString stringWithFormat:NSLocalizedString(@"Could not delete the database “%@”", @"PostgreSQL delete database failed"), database]
 					   change:^BOOL(SPPostgresCatalog *writer, NSError **error) { return [writer dropDatabase:database error:error]; }
 				openOnSuccess:nil];
+	}];
+}
+
+/// Database ▸ Show ER Diagram…: the selected schema's tables and foreign keys in a window of its own, read on the tab's
+/// runner (no task overlay). The tab going away closes it (-_tearDown).
+/// Show ER Diagram can open: a database action can run (see -_canRunDatabaseAction) and a schema is selected.
+- (BOOL)_canShowERDiagram
+{
+	return [self _canRunDatabaseAction] && [[sidebar selectedSchema] length] > 0;
+}
+
+- (IBAction)showERDiagram:(id)sender
+{
+	if (![self _canShowERDiagram]) return;
+	NSString *schema = [[[sidebar selectedSchema] copy] autorelease];
+	if (![schema length]) return;
+	NSString *key = [NSString stringWithFormat:@"%@.%@", currentDatabase, schema];
+	SPPostgresTaskRunner *runner = taskRunner; // retained by the loader while the window is open
+	NSString *title = [NSString stringWithFormat:NSLocalizedString(@"ER Diagram — %@", @"ER diagram window title: the database (MySQL) or database.schema (PostgreSQL)"), key];
+	[SPERDiagramWindowController showDiagramWithTitle:title owner:self key:key loader:^(SPERDiagramLoadCompletion done) {
+		if ([runner isInvalidated]) {
+			done(nil, SPPostgresMakeError(SPPostgresErrorQueryFailed, NSLocalizedString(@"There is no connection to the server.", @"Postgres catalog query without a connection"), nil));
+			return;
+		}
+		[runner runTaskWithDescription:nil cancelTitle:nil work:^id(PGPostgresConnection *theConnection, NSError **error) {
+			return [[[[SPPostgresCatalog alloc] initWithConnection:theConnection] autorelease] erDiagramInSchema:schema error:error];
+		} completion:^(id diagram, NSError *error, BOOL cancelled) {
+			if (!diagram && !error) error = SPPostgresMakeError(SPPostgresErrorQueryFailed, NSLocalizedString(@"Reading the tables was cancelled.", @"ER diagram: PostgreSQL read cancelled"), nil);
+			done(diagram, error);
+		}];
 	}];
 }
 

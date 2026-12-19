@@ -265,9 +265,11 @@ NSString *SPMainToolbarTableRelations            = @"SwitchToTableRelationsToolb
 NSString *SPMainToolbarTableTriggers             = @"SwitchToTableTriggersToolbarItemIdentifier";
 NSString *SPMainToolbarUserManager               = @"SwitchToUserManagerToolbarItemIdentifier";
 NSString *SPMainToolbarTransfer                  = @"TransferToolbarItemIdentifier";
+NSString *SPMainToolbarERDiagram                 = @"ERDiagramToolbarItemIdentifier";
 NSString *SPToolbarTransferItemAdded             = @"SPToolbarTransferItemAdded";
 NSString *SPToolbarTransferItemMovedAfterQuery   = @"SPToolbarTransferItemMovedAfterQuery";
 NSString *SPToolbarUsersItemPlacedAfterTransfer  = @"SPToolbarUsersItemPlacedAfterTransfer";
+NSString *SPToolbarERDiagramItemAdded            = @"SPToolbarERDiagramItemAdded";
 
 NSString *SPUpdateAutomaticChecks                = @"SPUpdateAutomaticChecks";
 NSString *SPUpdateCheckInterval                  = @"SPUpdateCheckInterval";

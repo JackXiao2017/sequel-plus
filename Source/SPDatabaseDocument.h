@@ -331,6 +331,7 @@
 - (IBAction)addDatabase:(id)sender;
 - (IBAction)alterDatabase:(id)sender;
 - (IBAction)removeDatabase:(id)sender;
+- (IBAction)showERDiagram:(id)sender;
 - (IBAction)refreshTables:(id)sender;
 #ifndef SP_CODA /* method decls */
 - (IBAction)copyDatabase:(id)sender;
