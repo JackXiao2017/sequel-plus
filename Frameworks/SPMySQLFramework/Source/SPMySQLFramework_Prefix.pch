@@ -2,8 +2,16 @@
 // Prefix header for all source files of the 'SPMySQLFramework' target in the 'SPMySQLFramework' project.
 //
 
+#include <TargetConditionals.h>
+
 #ifdef __OBJC__
+#if TARGET_OS_IPHONE
+    // iPadOS (Sequel Plus for iPad): no AppKit; CGFloat comes from CoreGraphics
+    #import <Foundation/Foundation.h>
+    #import <CoreGraphics/CoreGraphics.h>
+#else
     #import <Cocoa/Cocoa.h>
+#endif
 #endif
 
 #import "mysql.h"

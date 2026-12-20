@@ -25,6 +25,7 @@ NSArray *SPMainToolbarAllowedItemIdentifiers(void)
 		SPMainToolbarTableTriggers,
 		SPMainToolbarUserManager,
 		SPMainToolbarTransfer,
+		SPMainToolbarERDiagram,
 		NSToolbarCustomizeToolbarItemIdentifier,
 		NSToolbarFlexibleSpaceItemIdentifier,
 		NSToolbarSpaceItemIdentifier,
@@ -45,6 +46,7 @@ NSArray *SPMainToolbarDefaultItemIdentifiers(void)
 		SPMainToolbarCustomQuery,
 		SPMainToolbarTransfer,
 		SPMainToolbarUserManager,
+		SPMainToolbarERDiagram,
 		NSToolbarFlexibleSpaceItemIdentifier,
 		SPMainToolbarHistoryNavigation,
 		SPMainToolbarShowConsole
@@ -178,6 +180,19 @@ NSToolbarItem *SPCreateMainToolbarItem(NSString *identifier)
 		[item setToolTip:NSLocalizedString(@"Switch to the User Manager tab", @"tooltip for toolbar item for switching to the User Manager tab")];
 		// Drawn as the other items are (not in a bordered button, which AppKit would give an image item with an action)
 		image = SPUsersToolbarImage();
+		[item setBordered:NO];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+		[item setMinSize:NSMakeSize(28, 28)];
+		[item setMaxSize:NSMakeSize(28, 28)];
+#pragma clang diagnostic pop
+	}
+	else if ([identifier isEqualToString:SPMainToolbarERDiagram]) {
+		// Database ▸ Show ER Diagram… (the documents' -showERDiagram:), drawn as Users is
+		[item setLabel:NSLocalizedString(@"ER Diagram", @"toolbar item label for showing the ER diagram")];
+		[item setPaletteLabel:[item label]];
+		[item setToolTip:NSLocalizedString(@"Show the tables of this database and the foreign keys between them", @"tooltip for the ER Diagram toolbar item")];
+		image = SPERDiagramToolbarImage();
 		[item setBordered:NO];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"

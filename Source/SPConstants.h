@@ -480,19 +480,27 @@ extern NSString *SPMainToolbarTableRelations;
 extern NSString *SPMainToolbarTableTriggers;
 extern NSString *SPMainToolbarUserManager;
 extern NSString *SPMainToolbarTransfer;
+extern NSString *SPMainToolbarERDiagram;
 // YES once the Transfer item was added to the saved main toolbar layout (it is added only once)
 extern NSString *SPToolbarTransferItemAdded;
 // YES once a saved layout's Transfer item was moved to right after Query (moved only once)
 extern NSString *SPToolbarTransferItemMovedAfterQuery;
 // YES once a saved layout's Users item was placed right after Transfer (added or moved only once)
 extern NSString *SPToolbarUsersItemPlacedAfterTransfer;
+// YES once the ER Diagram item was added to the saved main toolbar layout (it is added only once)
+extern NSString *SPToolbarERDiagramItemAdded;
 
 // Checking GitHub for a newer release (SPUpdateChecker)
 extern NSString *SPUpdateAutomaticChecks;
 extern NSString *SPUpdateCheckInterval;
 extern NSString *SPUpdateLastCheckTime;
 extern NSString *SPUpdateSkippedVersion;
+#if __has_feature(objc_arc)
+// The same symbol seen from an ARC file (the -fobjc-arc Source/Sync files share this prefix header)
+extern NSString * __unsafe_unretained *SPViewModeToMainToolbarMap[];
+#else
 extern NSString **SPViewModeToMainToolbarMap[];
+#endif
 
 // Preferences toolbar
 extern NSString *SPPreferenceToolbarGeneral;
@@ -503,6 +511,8 @@ extern NSString *SPPreferenceToolbarAutoUpdate;
 extern NSString *SPPreferenceToolbarNetwork;
 extern NSString *SPPreferenceToolbarEditor;
 extern NSString *SPPreferenceToolbarShortcuts;
+extern NSString *SPPreferenceToolbarSync __attribute__((visibility("default")));
+extern NSString *SPPreferenceToolbarSSHKeys __attribute__((visibility("default")));
 
 // Connection favorite keys
 extern NSString *SPFavoritesRootKey;
@@ -517,12 +527,15 @@ extern NSString *SPFavoriteHostKey;
 extern NSString *SPFavoritePortKey;
 extern NSString *SPFavoriteUserKey;
 extern NSString *SPFavoriteColorIndexKey;
+/// YES: a production connection (red PRODUCTION badge, tab and band). Saved only when on; read by Sequel Plus for Android too.
+extern NSString *SPFavoriteProductionKey;
 extern NSString *SPFavoriteTypeKey;
 extern NSString *SPFavoriteSocketKey;
 extern NSString *SPFavoriteSSHHostKey;
 extern NSString *SPFavoriteSSHPortKey;
 extern NSString *SPFavoriteSSHUserKey;
 extern NSString *SPFavoriteSSHKeyLocationEnabledKey;
+extern NSString *SPFavoriteSSHNoKeyKey;
 extern NSString *SPFavoriteSSHKeyLocationKey;
 extern NSString *SPFavoriteUseSSLKey;
 extern NSString *SPFavoriteSSLKeyFileLocationEnabledKey;
@@ -533,6 +546,15 @@ extern NSString *SPFavoriteSSLCACertFileLocationEnabledKey;
 extern NSString *SPFavoriteSSLCACertFileLocationKey;
 extern NSString *SPFavoriteUseCompressionKey;
 extern NSString *SPConnectionFavoritesChangedNotification;
+/// Posted on the main thread after sync wrote a query script (userInfo "key": the SPQueryScriptStore key).
+extern NSString *SPQueryScriptDidChangeExternallyNotification __attribute__((visibility("default")));
+/// Posted on the main thread after a Query editor saved the person's edit (userInfo "key": the SPQueryScriptStore key).
+extern NSString *SPQueryScriptDidSaveNotification __attribute__((visibility("default")));
+/// Posted on the main thread by every save of SPFavoritesController (-saveFavorites, -saveFavoritesSynchronously and
+/// everything that calls them, e.g. the favorites list's inline rename); not by sync's own write of the favorites.
+extern NSString *SPFavoritesDidSaveNotification __attribute__((visibility("default")));
+/// Posted on the main thread when a property of SPSyncService changes (status, last sync, error, settings...).
+extern NSString *SPSyncStatusDidChangeNotification __attribute__((visibility("default")));
 
 extern NSString *SPFFormatKey;
 extern NSString *SPFVersionKey;

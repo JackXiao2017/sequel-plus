@@ -34,11 +34,18 @@
 {
 	BOOL drawsDividerUnderCell;
 	NSColor *labelColor;
+	BOOL showsProductionBadge;
 }
 
 - (BOOL)drawsDividerUnderCell;
 - (void)setDrawsDividerUnderCell:(BOOL)drawsDivider;
 
 @property(copy)NSColor *labelColor;
+
+/// Draws a white "PRODUCTION" on red badge at the cell's right end (the name and its colour label take the rest).
+@property(assign) BOOL showsProductionBadge;
+
+/// The production red (also the production tab colour and band).
++ (NSColor *)productionColor;
 
 @end

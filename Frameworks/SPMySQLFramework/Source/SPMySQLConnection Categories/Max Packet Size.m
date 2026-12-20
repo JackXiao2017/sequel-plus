@@ -31,6 +31,7 @@
 
 #import "Max Packet Size.h"
 #import "SPMySQL Private APIs.h"
+#include <TargetConditionals.h>
 
 @implementation SPMySQLConnection (Max_Packet_Size)
 
@@ -186,7 +187,11 @@
 	if ([delegate respondsToSelector:@selector(showErrorWithTitle:message:)]) {
 		[delegate showErrorWithTitle:NSLocalizedString(@"Error", @"error") message:errorMessage];
 	} else {
+#if TARGET_OS_IPHONE
+		// iPadOS: no AppKit alert panel; the error is already in lastErrorMessage (and the delegate's queryGaveError:)
+#else
 		NSRunAlertPanel(NSLocalizedString(@"Error", @"error"), @"%@", @"OK", nil, nil, errorMessage);
+#endif
 	}
 
 	return NO;

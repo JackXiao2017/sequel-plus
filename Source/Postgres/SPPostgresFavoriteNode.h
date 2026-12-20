@@ -35,6 +35,8 @@ __attribute__((visibility("default")))
 /// The favorite's dictionary in Favorites.plist: its fields (as -[SPPostgresFavorite dictionaryRepresentation], the
 /// UUID under SPPostgresFavoriteUUIDKey instead of "id") and SPFavoriteEngineKey.
 - (NSDictionary *)favoritesDictionary;
+/// Takes another node's favorite and kept unknown keys (sync updates a favorite in place, keeping its tree node).
+- (void)takeContentsOfNode:(SPPostgresFavoriteNode *)other;
 
 /// Value for MySQL's favorites sort keys: SPFavoriteNameKey -> name; SPFavoriteHostKey -> host
 /// ("localhost" for a socket favorite); SPFavoriteTypeKey -> @(100 + type), so Postgres sorts after

@@ -144,7 +144,9 @@ static NSError *SPConnectorError(SPMySQLConnectorErrorCode code, NSString *messa
 	NSString *sshName = [keychain nameForSSHForFavoriteName:[favorite objectForKey:SPFavoriteNameKey] id:[[favorite objectForKey:SPFavoriteIDKey] description]];
 	NSString *sshAccount = [keychain accountForSSHUser:[favorite objectForKey:SPFavoriteSSHUserKey] sshHost:sshHost];
 	if ([keychain passwordExistsForName:sshName account:sshAccount]) [tunnel setPasswordKeychainName:sshName account:sshAccount];
-	if ([[favorite objectForKey:SPFavoriteSSHKeyLocationEnabledKey] boolValue] && [[favorite objectForKey:SPFavoriteSSHKeyLocationKey] length]) {
+	if ([[favorite objectForKey:SPFavoriteSSHNoKeyKey] boolValue]) {
+		[tunnel setUsesNoKey:YES];
+	} else if ([[favorite objectForKey:SPFavoriteSSHKeyLocationEnabledKey] boolValue] && [[favorite objectForKey:SPFavoriteSSHKeyLocationKey] length]) {
 		[tunnel setKeyFilePath:[favorite objectForKey:SPFavoriteSSHKeyLocationKey]];
 	}
 	[tunnel setConnectionStateChangeSelector:@selector(_tunnelStateChanged:) delegate:self];

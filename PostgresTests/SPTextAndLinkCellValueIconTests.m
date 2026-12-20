@@ -49,25 +49,15 @@ static NSString *SPRepeat(NSUInteger count)
 	XCTAssertFalse(SPValuePopoverOffersValue([NSData dataWithBytes:"x" length:1], YES));
 }
 
-- (void)testValueIconRectSitsLeftOfArrow
-{
-	NSRect cell = NSMakeRect(10, 20, 200, 17);
-	NSRect withArrow = SPTextValueIconRectFromCellRect(cell, YES);
-	NSRect alone = SPTextValueIconRectFromCellRect(cell, NO);
-	NSRect arrow = SPTextLinkRectFromCellRect(cell);
-	XCTAssertLessThanOrEqual(NSMaxX(withArrow), NSMinX(arrow));
-	XCTAssertGreaterThan(NSMinX(withArrow), NSMinX(cell));
-	XCTAssertEqualWithAccuracy(NSMaxX(alone), NSMaxX(cell) - 2, 2.0, @"at the right edge without an arrow");
-	XCTAssertEqual(NSHeight(alone), NSHeight(cell));
-}
-
 - (void)testValueIconSitsAtTheRightEdgeAsTheArrowDoes
 {
 	NSRect cell = NSMakeRect(10, 20, 200, 17);
-	XCTAssertTrue(NSEqualRects(SPTextValueIconRectFromCellRect(cell, NO), SPTextLinkRectFromCellRect(cell)), @"alone: exactly where the arrow would be");
-	NSRect withArrow = SPTextValueIconRectFromCellRect(cell, YES);
-	XCTAssertEqualWithAccuracy(NSMinX(SPTextLinkRectFromCellRect(cell)) - NSMaxX(withArrow), 2.0, 0.01, @"with the arrow: right next to it");
-	XCTAssertEqual(NSWidth(withArrow), NSWidth(SPTextLinkRectFromCellRect(cell)));
+	NSRect edge = SPTextButtonSlotRect(cell, 0), next = SPTextButtonSlotRect(cell, 1);
+	XCTAssertTrue(NSEqualRects(edge, SPTextLinkRectFromCellRect(cell)), @"slot 0: exactly where the arrow alone would be");
+	XCTAssertEqualWithAccuracy(NSMaxX(edge), NSMaxX(cell) - 3, 0.01, @"at the right edge");
+	XCTAssertEqual(NSHeight(edge), NSHeight(cell));
+	XCTAssertEqualWithAccuracy(NSMinX(edge) - NSMaxX(next), 2.0, 0.01, @"slot 1: right next to it, on its left");
+	XCTAssertEqual(NSWidth(next), NSWidth(edge));
 	XCTAssertEqual([[[SPTextAndLinkCell alloc] initTextCell:@""] valueIconImagePosition], NSImageRight, @"the image hugs the right, as the arrow's");
 }
 
@@ -82,11 +72,11 @@ static NSString *SPRepeat(NSUInteger count)
 	cell.valueIconActive = YES;
 	CGFloat withIcon = NSWidth([cell textFrameForCellFrame:frame]);
 	XCTAssertLessThan(withIcon, 200.0);
-	XCTAssertLessThanOrEqual(withIcon, NSMinX(SPTextValueIconRectFromCellRect(frame, NO)) - 6, @"room between the text and the icon");
+	XCTAssertLessThanOrEqual(withIcon, NSMinX(SPTextButtonSlotRect(frame, 0)) - 6, @"room between the text and the icon");
 
 	[cell setTarget:self action:@selector(description)];
 	cell.linkActive = YES;
-	XCTAssertLessThanOrEqual(NSWidth([cell textFrameForCellFrame:frame]), NSMinX(SPTextValueIconRectFromCellRect(frame, YES)) - 6);
+	XCTAssertLessThanOrEqual(NSWidth([cell textFrameForCellFrame:frame]), NSMinX(SPTextButtonSlotRect(frame, 1)) - 6, @"the arrow, left of the icon, is the leftmost");
 }
 
 - (void)testValueIconAndLinkArrowHitSeparately
@@ -96,8 +86,9 @@ static NSString *SPRepeat(NSUInteger count)
 	[cell setTarget:recorder action:@selector(linkClicked:)];
 	[cell setValueTarget:recorder action:@selector(valueClicked:)];
 	NSRect frame = NSMakeRect(0, 0, 200, 17);
-	NSRect icon = SPTextValueIconRectFromCellRect(frame, YES);
-	NSRect arrow = SPTextLinkRectFromCellRect(frame);
+	// Both: the value icon at the edge, the arrow just left of it
+	NSRect icon = SPTextButtonSlotRect(frame, 0);
+	NSRect arrow = SPTextButtonSlotRect(frame, 1);
 	NSPoint inIcon = NSMakePoint(NSMidX(icon), NSMidY(icon));
 	NSPoint inArrow = NSMakePoint(NSMidX(arrow), NSMidY(arrow));
 	NSPoint inText = NSMakePoint(20, 8);
@@ -112,15 +103,15 @@ static NSString *SPRepeat(NSUInteger count)
 	XCTAssertEqual([cell buttonAtPoint:inArrow inCellFrame:frame], SPTextAndLinkCellLinkButton);
 	XCTAssertEqual([cell buttonAtPoint:inText inCellFrame:frame], SPTextAndLinkCellNoButton);
 
-	// Only the arrow: the icon's place is text again
+	// Only the arrow: it takes the edge, and its place left of the icon is text again
 	cell.valueIconActive = NO;
-	XCTAssertEqual([cell buttonAtPoint:inIcon inCellFrame:frame], SPTextAndLinkCellNoButton);
-	XCTAssertEqual([cell buttonAtPoint:inArrow inCellFrame:frame], SPTextAndLinkCellLinkButton);
+	XCTAssertEqual([cell buttonAtPoint:inIcon inCellFrame:frame], SPTextAndLinkCellLinkButton);
+	XCTAssertEqual([cell buttonAtPoint:inArrow inCellFrame:frame], SPTextAndLinkCellNoButton);
 
 	// Only the icon: it sits at the right edge, where the arrow would be
 	cell.linkActive = NO;
 	cell.valueIconActive = YES;
-	NSRect lone = SPTextValueIconRectFromCellRect(frame, NO);
+	NSRect lone = SPTextButtonSlotRect(frame, 0);
 	XCTAssertEqual([cell buttonAtPoint:NSMakePoint(NSMidX(lone), NSMidY(lone)) inCellFrame:frame], SPTextAndLinkCellValueButton);
 
 	// Each click fires its own action, with the clicked row and column
@@ -152,13 +143,13 @@ static NSString *SPRepeat(NSUInteger count)
 	XCTAssertTrue(NSEqualRects(SPTextButtonSlotRect(frame, 0), SPTextLinkRectFromCellRect(frame)), @"slot 0 is the arrow's place");
 	XCTAssertLessThan(NSMaxX(SPTextButtonSlotRect(frame, 1)), NSMinX(SPTextButtonSlotRect(frame, 0)));
 
-	// All three: the picker at the edge, the arrow next, the value icon furthest left
+	// All three: the picker at the edge, the value icon next, the arrow furthest left (the value icon right of the arrow)
 	cell.linkActive = YES;
 	cell.pickerIconActive = YES;
 	cell.valueIconActive = YES;
 	XCTAssertEqual([cell buttonAtPoint:mid(0) inCellFrame:frame], SPTextAndLinkCellPickerButton);
-	XCTAssertEqual([cell buttonAtPoint:mid(1) inCellFrame:frame], SPTextAndLinkCellLinkButton);
-	XCTAssertEqual([cell buttonAtPoint:mid(2) inCellFrame:frame], SPTextAndLinkCellValueButton);
+	XCTAssertEqual([cell buttonAtPoint:mid(1) inCellFrame:frame], SPTextAndLinkCellValueButton);
+	XCTAssertEqual([cell buttonAtPoint:mid(2) inCellFrame:frame], SPTextAndLinkCellLinkButton);
 	XCTAssertLessThanOrEqual(NSWidth([cell textFrameForCellFrame:frame]), NSMinX(SPTextButtonSlotRect(frame, 2)) - 6);
 
 	// Picker and arrow (an integer key: no value icon)

@@ -449,6 +449,17 @@ static BOOL SPQueryEditHasOuterJoin(id node)
 	return table ? [self qualifiedName:table] : nil;
 }
 
+- (NSString *)tableNameOfColumn:(NSUInteger)column
+{
+	NSDictionary *table = [self tableOfColumn:column];
+	return table ? [NSString stringWithFormat:@"%@.%@", [table objectForKey:SPQueryEditSchemaKey], [table objectForKey:SPQueryEditNameKey]] : nil;
+}
+
+- (NSString *)originColumnNameOfColumn:(NSUInteger)column
+{
+	return [[self originColumnOfColumn:column] objectForKey:SPQueryEditNameKey];
+}
+
 #pragma mark - Editability
 
 /// The result columns that identify a row of the origin table oid: every one of its columns in the result, every

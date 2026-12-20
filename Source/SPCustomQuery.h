@@ -119,6 +119,7 @@
 	IBOutlet SPSplitView *queryEditorSplitView;
 
 	SPFieldEditorController *fieldEditor;
+	id reeditValue; // the value a cell is edited again from, after a production save was cancelled
 	// The value popover on a long text result cell (closed by runs); for tests, shown through this
 	void (^valuePopoverPresenter)(SPValuePopover *popover, NSView *view, NSRect rect);
 	SPValuePopover *valuePopover;

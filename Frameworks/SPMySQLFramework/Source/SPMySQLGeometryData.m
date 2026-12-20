@@ -30,6 +30,13 @@
 #import "SPMySQLGeometryData.h"
 #include <stdlib.h>
 #include <string.h>
+#include <TargetConditionals.h>
+
+#if TARGET_OS_IPHONE
+// iPadOS: NSMakePoint and NSStringFromPoint are AppKit/macOS-only; give the same "{x, y}" text
+#define NSMakePoint(x, y) CGPointMake((x), (y))
+#define NSStringFromPoint(point) [NSString stringWithFormat:@"{%.*g, %.*g}", 17, (double)(point).x, 17, (double)(point).y]
+#endif
 
 enum wkbType
 {

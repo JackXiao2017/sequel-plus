@@ -28,6 +28,7 @@
 //
 //  More info at <https://github.com/sequelpro/sequelpro>
 
+#include <TargetConditionals.h>
 #include <mach/mach_time.h>
 
 #pragma clang diagnostic push
@@ -40,9 +41,17 @@
 static double _elapsedSecondsSinceAbsoluteTime(uint64_t comparisonTime)
 {
 	uint64_t elapsedTime_t = mach_absolute_time() - comparisonTime;
+#if TARGET_OS_IPHONE
+	// iPadOS: CoreServices' AbsoluteToNanoseconds isn't available; scale by the mach timebase instead
+	mach_timebase_info_data_t timebase;
+	mach_timebase_info(&timebase);
+
+	return (((double)elapsedTime_t * timebase.numer / timebase.denom) * 1e-9);
+#else
 	Nanoseconds elapsedTime = AbsoluteToNanoseconds(*(AbsoluteTime *)&(elapsedTime_t));
 
 	return (((double)UnsignedWideToUInt64(elapsedTime)) * 1e-9);
+#endif
 }
 
 #pragma clang diagnostic pop

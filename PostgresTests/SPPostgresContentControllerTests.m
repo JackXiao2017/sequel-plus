@@ -375,6 +375,51 @@ static NSString * const SPContentTestToolbarContent = @"SwitchToTableContentTool
 	XCTAssertEqualObjects(content.countText, @"30 rows in table");
 }
 
+/// As MySQL's Content view: a table's filter (its rows as typed and the filter applied), sort and page come back when it
+/// is selected again after another table, the filter bar shown for it; a table never filtered still starts unfiltered.
+- (void)testFilterSortAndPageComeBackAfterSwitchingTables
+{
+	[self overridePrefs:@{SPLimitResultsValue: @5}];
+	[self selectTable:@"items"];
+	SPPostgresContentController *content = self.content;
+	SPPostgresFilterRowsController *filterRows = content.filterRows;
+
+	[filterRows setFilters:@[[SPPostgresFilter filterWithColumn:@"name" comparison:@"LIKE" value:@"item 1%"],
+							 [SPPostgresFilter filterWithColumn:@"note" comparison:@"=" value:@""]]];
+	[filterRows.filterButton performClick:nil];
+	[self waitForContent];
+	[[[self grid] delegate] tableView:[self grid] didClickTableColumn:[self columnNamed:@"id"]];
+	[self waitForContent];
+	[[[self grid] delegate] tableView:[self grid] didClickTableColumn:[self columnNamed:@"id"]];
+	[self waitForContent];
+	[content nextPage:nil];
+	[self waitForContent];
+	XCTAssertEqualObjects([self idsInGrid], (@[@"14", @"13", @"12", @"11", @"10"]));
+	XCTAssertFalse(content.filterBarVisible, @"the test's preference keeps the bar hidden");
+
+	[self selectTable:@"no_pk"];
+	XCTAssertEqual(content.appliedFilters.count, 0u);
+	XCTAssertEqual([filterRows numberOfRows], 0u);
+	XCTAssertEqual([[self grid] numberOfRows], 2);
+
+	[self selectTable:@"items"];
+	XCTAssertEqualObjects([content.appliedFilters valueForKey:@"column"], @[@"name"]);
+	XCTAssertEqualObjects([content.appliedFilters valueForKey:@"value"], @[@"item 1%"]);
+	XCTAssertEqualObjects([[filterRows typedFilters] valueForKey:@"column"], (@[@"name", @"note"]));
+	XCTAssertEqualObjects([[filterRows typedFilters] valueForKey:@"comparison"], (@[@"LIKE", @"="]));
+	XCTAssertTrue(content.filterBarVisible, @"an applied filter is shown");
+	XCTAssertEqualObjects([self idsInGrid], (@[@"14", @"13", @"12", @"11", @"10"]));
+	XCTAssertEqual(content.currentPage, 2u);
+	XCTAssertEqualObjects(content.countText, @"Rows 6 - 10 from filtered matches");
+	XCTAssertNotNil([[self grid] indicatorImageInTableColumn:[self columnNamed:@"id"]]);
+
+	// no_pk was never filtered: it comes back as it was
+	[self selectTable:@"no_pk"];
+	XCTAssertEqual(content.appliedFilters.count, 0u);
+	XCTAssertEqual([[self grid] numberOfRows], 2);
+	XCTAssertEqual(self.alerts.count, 0u);
+}
+
 - (void)testEditCellUpdatesServer
 {
 	[self selectTable:@"items"];

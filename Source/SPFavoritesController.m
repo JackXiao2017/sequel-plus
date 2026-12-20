@@ -38,13 +38,19 @@
 #import "pthread.h"
 
 static SPFavoritesController *sharedFavoritesController = nil;
+static void (^SPFavoritesWriteHook)(void) = nil;
 
 @interface SPFavoritesController ()
 
 - (void)_loadFavorites;
 - (void)_constructFavoritesTree;
 - (void)_saveFavoritesData:(NSDictionary *)data;
+- (void)_saveFavoritesSnapshot:(NSDictionary *)snapshot;
 - (BOOL)_writeFavoritesData:(NSDictionary *)data;
+- (BOOL)_writeFavoritesData:(NSDictionary *)data sequence:(unsigned long long)sequence;
+- (void)_postDidSave;
+- (SPTreeNode *)_sectionNode;
+- (void)_replaceChildrenOfSection:(SPTreeNode *)sectionNode withSection:(NSDictionary *)section;
 - (void)_importLegacyPostgresFavorites;
 - (void)_addNode:(SPTreeNode *)node asChildOfNode:(SPTreeNode *)parent;
 
@@ -53,6 +59,13 @@ static SPFavoritesController *sharedFavoritesController = nil;
 @end
 
 @implementation SPFavoritesController
+{
+	// Every write carries the sequence number of its snapshot (taken under favoritesLock); a write older than the last
+	// one written is dropped, so a background save of an earlier snapshot can't overwrite a later one (e.g. sync's).
+	unsigned long long saveSequence;
+	unsigned long long writtenSequence;
+	NSDictionary *lastWrittenSection;
+}
 
 @synthesize favoritesTree;
 @synthesize favoritesData;
@@ -121,12 +134,16 @@ static SPFavoritesController *sharedFavoritesController = nil;
 {
 	pthread_mutex_lock(&favoritesLock);
 
+	NSDictionary *snapshot = @{@"data": [[[favoritesTree childNodes] objectAtIndex:0] dictionaryRepresentation], @"sequence": @(++saveSequence)};
+
 	[NSThread detachNewThreadWithName:@"SPFavoritesController background favorite save task"
 	                           target:self
-                             selector:@selector(_saveFavoritesData:) 
-                               object:[[[favoritesTree childNodes] objectAtIndex:0] dictionaryRepresentation]];
+                             selector:@selector(_saveFavoritesSnapshot:) 
+                               object:snapshot];
 
 	pthread_mutex_unlock(&favoritesLock);
+
+	[self _postDidSave];
 }
 
 /**
@@ -134,7 +151,17 @@ static SPFavoritesController *sharedFavoritesController = nil;
  */
 - (void)saveFavoritesSynchronously
 {
-	[self _saveFavoritesData:[[[favoritesTree childNodes] objectAtIndex:0] dictionaryRepresentation]];
+	pthread_mutex_lock(&favoritesLock);
+	NSDictionary *data = [[[[favoritesTree childNodes] objectAtIndex:0] dictionaryRepresentation] retain];
+	unsigned long long sequence = ++saveSequence;
+	pthread_mutex_unlock(&favoritesLock);
+
+	@autoreleasepool {
+		[self _writeFavoritesData:data sequence:sequence];
+	}
+	[data release];
+
+	[self _postDidSave];
 }
 
 /**
@@ -150,6 +177,241 @@ static SPFavoritesController *sharedFavoritesController = nil;
 	if (favoritesData) {
 		[self _loadFavorites];
 		[self _constructFavoritesTree];
+	}
+}
+
+#pragma mark -
+#pragma mark Sync
+
+- (NSDictionary *)favoritesSectionCopy
+{
+	__block NSDictionary *copy = nil;
+
+	void (^read)(void) = ^{
+		pthread_mutex_lock(&favoritesLock);
+		SPTreeNode *section = [self _sectionNode];
+		if (section) {
+			NSDictionary *representation = [section dictionaryRepresentation];
+			copy = (NSDictionary *)CFPropertyListCreateDeepCopy(kCFAllocatorDefault, (CFPropertyListRef)representation, kCFPropertyListImmutable);
+			if (!copy) copy = [representation copy];
+		}
+		pthread_mutex_unlock(&favoritesLock);
+	};
+
+	if ([NSThread isMainThread]) read(); else dispatch_sync(dispatch_get_main_queue(), read);
+
+	return [copy autorelease];
+}
+
+- (BOOL)replaceFavoritesSection:(NSDictionary *)section ifUnchangedSince:(NSDictionary *)readSection
+{
+	if (![section isKindOfClass:[NSDictionary class]]) return NO;
+
+	__block BOOL replaced = NO;
+
+	// On the main thread, where the favorites are edited, so no edit can slip between the comparison and the write
+	void (^replace)(void) = ^{
+		pthread_mutex_lock(&favoritesLock);
+
+		SPTreeNode *sectionNode = [self _sectionNode];
+		NSDictionary *current = sectionNode ? [sectionNode dictionaryRepresentation] : nil;
+
+		if (!sectionNode || !(current == readSection || [current isEqual:readSection])) {
+			pthread_mutex_unlock(&favoritesLock);
+			return;
+		}
+
+		[self _replaceChildrenOfSection:sectionNode withSection:section];
+
+		NSDictionary *data = [[sectionNode dictionaryRepresentation] retain];
+		unsigned long long sequence = ++saveSequence;
+
+		pthread_mutex_unlock(&favoritesLock);
+
+		replaced = YES;
+
+		@autoreleasepool {
+			[self _writeFavoritesData:data sequence:sequence];
+		}
+		[data release];
+
+		[[NSNotificationCenter defaultCenter] postNotificationName:SPConnectionFavoritesChangedNotification object:self];
+	};
+
+	if ([NSThread isMainThread]) replace(); else dispatch_sync(dispatch_get_main_queue(), replace);
+
+	return replaced;
+}
+
+- (void)flushFavoritesToDisk
+{
+	void (^flush)(void) = ^{
+		pthread_mutex_lock(&favoritesLock);
+		SPTreeNode *sectionNode = [self _sectionNode];
+		NSDictionary *data = sectionNode ? [[sectionNode dictionaryRepresentation] retain] : nil;
+		unsigned long long sequence = ++saveSequence;
+		pthread_mutex_unlock(&favoritesLock);
+
+		if (!data) return;
+
+		pthread_mutex_lock(&writeLock);
+		BOOL unchanged = lastWrittenSection && [lastWrittenSection isEqual:data];
+		pthread_mutex_unlock(&writeLock);
+
+		if (!unchanged) {
+			@autoreleasepool {
+				[self _writeFavoritesData:data sequence:sequence];
+			}
+		}
+		[data release];
+	};
+
+	if ([NSThread isMainThread]) flush(); else dispatch_sync(dispatch_get_main_queue(), flush);
+}
+
+- (NSURL *)favoritesFileURL
+{
+	NSError *error = nil;
+	NSString *dataPath = [[NSFileManager defaultManager] applicationSupportDirectoryForSubDirectory:SPDataSupportFolder error:&error];
+
+	if (!dataPath || error) return nil;
+
+	return [NSURL fileURLWithPath:[dataPath stringByAppendingPathComponent:SPFavoritesDataFile]];
+}
+
++ (void)setWriteHook:(void (^)(void))hook
+{
+	@synchronized ([SPFavoritesController class]) {
+		void (^copy)(void) = [hook copy];
+		[SPFavoritesWriteHook release];
+		SPFavoritesWriteHook = copy;
+	}
+}
+
+- (NSData *)favoritesFileData
+{
+	NSURL *url = [self favoritesFileURL];
+
+	if (!url) return nil;
+
+	pthread_mutex_lock(&writeLock);
+	NSData *data = [[NSData alloc] initWithContentsOfURL:url];
+	pthread_mutex_unlock(&writeLock);
+
+	return [data autorelease];
+}
+
+/**
+ * The FAVORITES section node (the root's first child), or nil.
+ */
+- (SPTreeNode *)_sectionNode
+{
+	NSArray *sections = [favoritesTree childNodes];
+
+	return [sections count] ? [sections objectAtIndex:0] : nil;
+}
+
+/**
+ * The identity of a favorite's node ("mysql:<id>" / "postgresql:<uuid>", as sync's local keys), or nil for a group.
+ */
+static NSString *SPFavoritesNodeIdentity(SPTreeNode *node)
+{
+	if ([node isGroup]) return nil;
+
+	id object = [node representedObject];
+
+	if ([object isKindOfClass:[SPPostgresFavoriteNode class]]) {
+		NSString *uuid = [[object favoritesDictionary] objectForKey:SPPostgresFavoriteUUIDKey];
+		return [uuid isKindOfClass:[NSString class]] && [uuid length] ? [@"postgresql:" stringByAppendingString:uuid] : nil;
+	}
+	if ([object isKindOfClass:[SPFavoriteNode class]]) {
+		id identity = [[object nodeFavorite] objectForKey:SPFavoriteIDKey];
+		if ([identity isKindOfClass:[NSNumber class]]) return [@"mysql:" stringByAppendingString:[identity stringValue]];
+		if ([identity isKindOfClass:[NSString class]] && [identity length]) return [@"mysql:" stringByAppendingString:identity];
+	}
+
+	return nil;
+}
+
+/**
+ * Puts the old node of each favorite (by identity) in place of its newly built node, with the new contents.
+ */
+static void SPFavoritesReuseLeaves(NSMutableArray *nodes, NSMutableDictionary *oldLeaves)
+{
+	for (NSUInteger i = 0; i < [nodes count]; i++)
+	{
+		SPTreeNode *node = [nodes objectAtIndex:i];
+
+		if ([node isGroup]) {
+			SPFavoritesReuseLeaves([node mutableChildNodes], oldLeaves);
+			continue;
+		}
+
+		NSString *identity = SPFavoritesNodeIdentity(node);
+		SPTreeNode *old = identity ? [oldLeaves objectForKey:identity] : nil;
+
+		if (!old || [[old representedObject] class] != [[node representedObject] class]) continue;
+
+		if ([[old representedObject] isKindOfClass:[SPPostgresFavoriteNode class]]) {
+			[(SPPostgresFavoriteNode *)[old representedObject] takeContentsOfNode:[node representedObject]];
+		}
+		else {
+			[(SPFavoriteNode *)[old representedObject] setNodeFavorite:[(SPFavoriteNode *)[node representedObject] nodeFavorite]];
+		}
+
+		[old retain];
+		[oldLeaves removeObjectForKey:identity];
+		if ([old parentNode]) [[[old parentNode] mutableChildNodes] removeObjectIdenticalTo:old];
+		[nodes replaceObjectAtIndex:i withObject:old];
+		[old release];
+	}
+}
+
+/**
+ * Rebuilds the section's children from a section dictionary, keeping the section node and the favorites' nodes.
+ */
+- (void)_replaceChildrenOfSection:(SPTreeNode *)sectionNode withSection:(NSDictionary *)section
+{
+	NSMutableDictionary *oldLeaves = [NSMutableDictionary dictionary];
+
+	for (SPTreeNode *node in [sectionNode descendants])
+	{
+		NSString *identity = SPFavoritesNodeIdentity(node);
+
+		if (identity && ![oldLeaves objectForKey:identity]) [oldLeaves setObject:node forKey:identity];
+	}
+
+	NSMutableArray *children = [NSMutableArray array];
+
+	for (NSDictionary *child in [section objectForKey:SPFavoriteChildrenKey])
+	{
+		if (![child isKindOfClass:[NSDictionary class]]) continue;
+
+		SPTreeNode *node = [self _constructBranchForNodeData:child];
+
+		if (node) [children addObject:node];
+	}
+
+	SPFavoritesReuseLeaves(children, oldLeaves);
+
+	[(SPGroupNode *)[sectionNode representedObject] setNodeIsExpanded:[[section objectForKey:SPFavoritesGroupIsExpandedKey] boolValue]];
+
+	[[sectionNode mutableChildNodes] removeAllObjects];
+	[[sectionNode mutableChildNodes] addObjectsFromArray:children];
+}
+
+/**
+ * Posts SPFavoritesDidSaveNotification on the main thread.
+ */
+- (void)_postDidSave
+{
+	if ([NSThread isMainThread]) {
+		[[NSNotificationCenter defaultCenter] postNotificationName:SPFavoritesDidSaveNotification object:self];
+	}
+	else {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[[NSNotificationCenter defaultCenter] postNotificationName:SPFavoritesDidSaveNotification object:self];
+		});
 	}
 }
 
@@ -406,18 +668,47 @@ end_cleanup:
 }
 
 /**
+ * Background save of a snapshot {data, sequence} taken by -saveFavorites.
+ */
+- (void)_saveFavoritesSnapshot:(NSDictionary *)snapshot
+{
+	@autoreleasepool {
+		[self _writeFavoritesData:[snapshot objectForKey:@"data"] sequence:[[snapshot objectForKey:@"sequence"] unsignedLongLongValue]];
+	}
+}
+
+/**
  * Writes the supplied favorites data to disk (see -_saveFavoritesData:).
  *
  * @return YES when the favorites file was written
  */
 - (BOOL)_writeFavoritesData:(NSDictionary *)data
 {
+	pthread_mutex_lock(&favoritesLock);
+	unsigned long long sequence = ++saveSequence;
+	pthread_mutex_unlock(&favoritesLock);
+
+	return [self _writeFavoritesData:data sequence:sequence];
+}
+
+- (BOOL)_writeFavoritesData:(NSDictionary *)data sequence:(unsigned long long)sequence
+{
 	BOOL written = NO;
+
+	void (^hook)(void) = nil;
+	@synchronized ([SPFavoritesController class]) { hook = [[SPFavoritesWriteHook retain] autorelease]; }
+	if (hook) hook();
 
 	@autoreleasepool {
 		pthread_mutex_lock(&writeLock);
 
 		if (!favoritesTree) {
+			goto end_cleanup;
+		}
+
+		// A later snapshot was written already: this older one would undo it
+		if (sequence < writtenSequence) {
+			written = YES;
 			goto end_cleanup;
 		}
 
@@ -487,6 +778,10 @@ end_cleanup:
 			[fileManager removeItemAtPath:favoritesBackupFile error:NULL];
 
 			written = YES;
+
+			writtenSequence = sequence;
+			[lastWrittenSection release];
+			lastWrittenSection = [data copy];
 		}
 
 end_cleanup:
@@ -549,6 +844,7 @@ end_cleanup:
 	if (favoritesTree) SPClear(favoritesTree);
 	if (favoritesData) SPClear(favoritesData);
 	if (postgresFavoritesImportError) SPClear(postgresFavoritesImportError);
+	if (lastWrittenSection) SPClear(lastWrittenSection);
 	
 	pthread_mutex_destroy(&writeLock);
 	pthread_mutex_destroy(&favoritesLock);

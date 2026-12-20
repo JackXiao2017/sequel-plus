@@ -160,12 +160,12 @@
 - (void)testStringForSize
 {
 	long long MB = 1024LL * 1024LL;
-	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:0], @"0 bytes");
-	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:1023], @"1023 bytes");
-	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:1024], @"1 kB");
-	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:8192], @"8 kB", @"not pg_size_pretty's 8192 bytes");
-	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:1000 * 1024], @"1000 kB");
-	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:1023 * 1024], @"1023 kB");
+	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:0], @"0 B");
+	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:1023], @"1023 B");
+	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:1024], @"1 KB");
+	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:8192], @"8 KB", @"not pg_size_pretty's 8192 bytes");
+	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:1000 * 1024], @"1000 KB");
+	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:1023 * 1024], @"1023 KB");
 	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:1024 * 1024], @"1 MB");
 	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:17 * MB], @"17 MB");
 	XCTAssertEqualObjects([SPPostgresCatalog stringForSize:1000 * MB], @"1000 MB");

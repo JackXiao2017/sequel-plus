@@ -466,10 +466,10 @@ static const CGFloat SPPostgresDatabasesOptionRowHeight = 26;
 
 + (NSArray *)_formKeys
 {
-	return @[@"type", @"name", @"host", @"user", @"password", @"database", @"socket", @"port", @"useSSL", @"colorIndex",
+	return @[@"type", @"name", @"host", @"user", @"password", @"database", @"socket", @"port", @"useSSL", @"colorIndex", @"production",
 	         @"sslKeyFileLocationEnabled", @"sslKeyFileLocation", @"sslCertificateFileLocationEnabled", @"sslCertificateFileLocation",
 	         @"sslCACertFileLocationEnabled", @"sslCACertFileLocation",
-	         @"sshHost", @"sshUser", @"sshPassword", @"sshKeyLocationEnabled", @"sshKeyLocation", @"sshPort"];
+	         @"sshHost", @"sshUser", @"sshPassword", @"sshKeyLocationEnabled", @"sshKeyLocation", @"sshNoKey", @"sshPort"];
 }
 
 - (IBAction)engineControlChanged:(id)sender
@@ -776,6 +776,7 @@ static const CGFloat SPPostgresDatabasesOptionRowHeight = 26;
 	[host setDatabase:SPPGOrEmpty([favorite database])];
 	[host setSocket:SPPGOrEmpty([favorite socketPath])];
 	[host setColorIndex:[favorite colorIndex]];
+	[host setProduction:[favorite production]];
 
 	[host setUseSSL:([favorite useSSL] ? NSOnState : NSOffState)];
 	[self setShowAllDatabases:[favorite showAllDatabases]];
@@ -791,6 +792,7 @@ static const CGFloat SPPostgresDatabasesOptionRowHeight = 26;
 	[host setSshPort:([favorite sshPort] ? [NSString stringWithFormat:@"%lu", (unsigned long)[favorite sshPort]] : @"")];
 	[host setSshKeyLocationEnabled:([[favorite sshKeyPath] length] ? NSOnState : NSOffState)];
 	[host setSshKeyLocation:SPPGOrEmpty([favorite sshKeyPath])];
+	[host setSshNoKey:([favorite sshNoKey] ? NSOnState : NSOffState)];
 
 	NSString *thePassword = [keychain getPasswordForName:[favorite keychainName] account:[favorite keychainAccount]];
 	[host setPassword:([thePassword length] ? thePassword : nil)];
@@ -814,6 +816,7 @@ static const CGFloat SPPostgresDatabasesOptionRowHeight = 26;
 	[favorite setDatabase:SPPGNonEmpty([host database])];
 	[favorite setSocketPath:SPPGNonEmpty([host socket])];
 	[favorite setColorIndex:[host colorIndex]];
+	[favorite setProduction:[host production]];
 
 	[favorite setUseSSL:([host useSSL] == NSOnState)];
 	[favorite setShowAllDatabases:showAllDatabases];
@@ -825,7 +828,8 @@ static const CGFloat SPPostgresDatabasesOptionRowHeight = 26;
 	[favorite setSshUser:SPPGNonEmpty([host sshUser])];
 	NSInteger theSSHPort = [[host sshPort] integerValue];
 	[favorite setSshPort:(theSSHPort > 0 ? (NSUInteger)theSSHPort : 0)];
-	[favorite setSshKeyPath:([host sshKeyLocationEnabled] ? SPPGNonEmpty([host sshKeyLocation]) : nil)];
+	[favorite setSshNoKey:([host sshNoKey] != NSOffState)];
+	[favorite setSshKeyPath:(([host sshKeyLocationEnabled] && ![favorite sshNoKey]) ? SPPGNonEmpty([host sshKeyLocation]) : nil)];
 
 	// Name: as typed, else generated like the MySQL form does (host/database)
 	NSString *theName = SPPGNonEmpty([[host name] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]);

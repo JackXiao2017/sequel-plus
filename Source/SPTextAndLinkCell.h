@@ -37,11 +37,8 @@ typedef NS_ENUM(NSInteger, SPTextAndLinkCellButton) {
 
 /// The foreign key arrow's rect in a cell's frame (at the right edge).
 __attribute__((visibility("default"))) NSRect SPTextLinkRectFromCellRect(NSRect cellRect);
-/// The value icon's rect in a cell's frame with no picker icon: left of the arrow when the arrow shows too, else at the
-/// right edge.
-__attribute__((visibility("default"))) NSRect SPTextValueIconRectFromCellRect(NSRect cellRect, BOOL hasLinkArrow);
 /// The rect of the slot-th button from the right edge (0: where the arrow alone sits). Shown buttons take slots in
-/// order: the picker icon, the arrow, the value icon.
+/// order: the picker icon, the value icon, the arrow.
 __attribute__((visibility("default"))) NSRect SPTextButtonSlotRect(NSRect cellRect, NSUInteger slot);
 
 __attribute__((visibility("default")))

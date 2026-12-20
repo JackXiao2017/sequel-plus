@@ -265,9 +265,11 @@ NSString *SPMainToolbarTableRelations            = @"SwitchToTableRelationsToolb
 NSString *SPMainToolbarTableTriggers             = @"SwitchToTableTriggersToolbarItemIdentifier";
 NSString *SPMainToolbarUserManager               = @"SwitchToUserManagerToolbarItemIdentifier";
 NSString *SPMainToolbarTransfer                  = @"TransferToolbarItemIdentifier";
+NSString *SPMainToolbarERDiagram                 = @"ERDiagramToolbarItemIdentifier";
 NSString *SPToolbarTransferItemAdded             = @"SPToolbarTransferItemAdded";
 NSString *SPToolbarTransferItemMovedAfterQuery   = @"SPToolbarTransferItemMovedAfterQuery";
 NSString *SPToolbarUsersItemPlacedAfterTransfer  = @"SPToolbarUsersItemPlacedAfterTransfer";
+NSString *SPToolbarERDiagramItemAdded            = @"SPToolbarERDiagramItemAdded";
 
 NSString *SPUpdateAutomaticChecks                = @"SPUpdateAutomaticChecks";
 NSString *SPUpdateCheckInterval                  = @"SPUpdateCheckInterval";
@@ -294,6 +296,8 @@ NSString *SPPreferenceToolbarAutoUpdate          = @"SPPreferenceToolbarAutoUpda
 NSString *SPPreferenceToolbarNetwork             = @"SPPreferenceToolbarNetwork";
 NSString *SPPreferenceToolbarEditor              = @"SPPreferenceToolbarEditor";
 NSString *SPPreferenceToolbarShortcuts           = @"SPPreferenceToolbarShortcuts";
+NSString *SPPreferenceToolbarSync                = @"SPPreferenceToolbarSync";
+NSString *SPPreferenceToolbarSSHKeys             = @"SPPreferenceToolbarSSHKeys";
 
 // Connection favorite keys
 NSString *SPFavoritesRootKey                             = @"Favorites Root";
@@ -308,12 +312,14 @@ NSString *SPFavoriteHostKey                              = @"host";
 NSString *SPFavoritePortKey                              = @"port";
 NSString *SPFavoriteUserKey                              = @"user";
 NSString *SPFavoriteColorIndexKey                        = @"colorIndex";
+NSString *SPFavoriteProductionKey                        = @"production";
 NSString *SPFavoriteTypeKey                              = @"type";
 NSString *SPFavoriteSocketKey                            = @"socket";
 NSString *SPFavoriteSSHHostKey                           = @"sshHost";
 NSString *SPFavoriteSSHPortKey                           = @"sshPort";
 NSString *SPFavoriteSSHUserKey                           = @"sshUser";
 NSString *SPFavoriteSSHKeyLocationEnabledKey             = @"sshKeyLocationEnabled";
+NSString *SPFavoriteSSHNoKeyKey                   = @"sshNoKey";
 NSString *SPFavoriteSSHKeyLocationKey                    = @"sshKeyLocation";
 NSString *SPFavoriteUseSSLKey                            = @"useSSL";
 NSString *SPFavoriteSSLKeyFileLocationEnabledKey         = @"sslKeyFileLocationEnabled";
@@ -324,6 +330,10 @@ NSString *SPFavoriteSSLCACertFileLocationEnabledKey      = @"sslCACertFileLocati
 NSString *SPFavoriteSSLCACertFileLocationKey             = @"sslCACertFileLocation";
 NSString *SPFavoriteUseCompressionKey                    = @"useCompression";
 NSString *SPConnectionFavoritesChangedNotification       = @"SPConnectionFavoritesChanged";
+NSString *SPQueryScriptDidChangeExternallyNotification   = @"SPQueryScriptDidChangeExternally";
+NSString *SPQueryScriptDidSaveNotification               = @"SPQueryScriptDidSave";
+NSString *SPFavoritesDidSaveNotification                 = @"SPFavoritesDidSave";
+NSString *SPSyncStatusDidChangeNotification              = @"SPSyncStatusDidChange";
 
 NSString *SPFFormatKey = @"format";
 NSString *SPFVersionKey = @"version";

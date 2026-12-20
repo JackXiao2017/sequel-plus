@@ -36,6 +36,8 @@
 @class SPEditorPreferencePane;
 @class SPAutoUpdatePreferencePane;
 @class SPNetworkPreferencePane;
+@class SPSyncPreferencePane;
+@class SPSSHKeysPreferencePane;
 
 /**
  * @class SPPreferenceController SPPreferenceController.h
@@ -53,6 +55,8 @@
 	IBOutlet SPEditorPreferencePane <SPPreferencePaneProtocol>        *editorPreferencePane;
 	IBOutlet SPAutoUpdatePreferencePane <SPPreferencePaneProtocol>    *autoUpdatePreferencePane;
 	IBOutlet SPNetworkPreferencePane <SPPreferencePaneProtocol>       *networkPreferencePane;
+	SPSyncPreferencePane <SPPreferencePaneProtocol>                   *syncPreferencePane; // built in code (its view too)
+	SPSSHKeysPreferencePane <SPPreferencePaneProtocol>               *sshKeysPreferencePane; // built in code (its view too)
 
 	NSToolbar *toolbar;
 	NSArray *preferencePanes;
@@ -65,6 +69,8 @@
 	NSToolbarItem *networkItem;
 	NSToolbarItem *editorItem;
 	NSToolbarItem *shortcutItem;
+	NSToolbarItem *syncItem;
+	NSToolbarItem *sshKeysItem;
 	
 	SPPreferenceFontChangeTarget fontChangeTarget;
 }
@@ -75,6 +81,11 @@
 @property (readonly) SPEditorPreferencePane        *editorPreferencePane;
 @property (readonly) SPAutoUpdatePreferencePane    *autoUpdatePreferencePane;
 @property (readonly) SPNetworkPreferencePane       *networkPreferencePane;
+@property (readonly) SPSyncPreferencePane          *syncPreferencePane;
+@property (readonly) SPSSHKeysPreferencePane       *sshKeysPreferencePane;
+
+/// Shows the Settings window on the pane with that identifier (SPPreferenceToolbar…).
+- (void)showPaneWithIdentifier:(NSString *)identifier;
 
 /**
  * @property fontChangeTarget Indicates which font was changed. See SPPreferenceFontChangeTarget for values.

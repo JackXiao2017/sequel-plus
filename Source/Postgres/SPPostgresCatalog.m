@@ -3,6 +3,7 @@
 #import "SPConnectionSummary.h"
 #import "SPPostgresTableData.h"
 #import "SPPostgresTableStructure.h"
+#import "../ERDiagram/SPERDiagram.h"
 #import <PostgresKit/PostgresKit.h>
 
 @implementation SPPostgresCatalog
@@ -125,10 +126,10 @@
 
 + (NSString *)stringForSize:(long long)bytes
 {
-	if (bytes < 1024) return [NSString stringWithFormat:@"%lld bytes", bytes];
+	if (bytes < 1024) return [NSString stringWithFormat:@"%lld B", bytes];
 
 	double kilobytes = (double)bytes / 1024.0;
-	if (llround(kilobytes) < 1024) return [NSString stringWithFormat:@"%lld kB", (long long)llround(kilobytes)];
+	if (llround(kilobytes) < 1024) return [NSString stringWithFormat:@"%lld KB", (long long)llround(kilobytes)];
 
 	double megabytes = kilobytes / 1024.0;
 	if (llround(megabytes) < 1024) return [NSString stringWithFormat:@"%lld MB", (long long)llround(megabytes)];
@@ -177,6 +178,53 @@
 		[list addObject:column];
 	}
 	return columns;
+}
+
+- (SPERDiagram *)erDiagramInSchema:(NSString *)schema error:(NSError **)error
+{
+	NSArray *values = @[schema ?: @""];
+	// Tables and partitioned tables, not partitions; a column is in the primary key when the table's primary key index has it
+	PGPostgresResult *columns = [self run:@"SELECT c.relname::text AS t, a.attname::text AS c, pg_catalog.format_type(a.atttypid, a.atttypmod)::text AS ty, "
+										   "(NOT a.attnotnull)::text AS nu, "
+										   "EXISTS (SELECT 1 FROM pg_catalog.pg_index i WHERE i.indrelid = c.oid AND i.indisprimary AND a.attnum = ANY (i.indkey))::text AS pk "
+										   "FROM pg_catalog.pg_class c "
+										   "JOIN pg_catalog.pg_namespace ns ON ns.oid = c.relnamespace "
+										   "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid "
+										   "WHERE ns.nspname = $1::text AND c.relkind IN ('r', 'p') AND NOT c.relispartition "
+										   "AND a.attnum > 0 AND NOT a.attisdropped "
+										   "ORDER BY c.relname COLLATE \"C\", a.attnum"
+								   values:values error:error];
+	if (!columns) return nil;
+	// Foreign keys between those (a partition's copy of its parent's key, or one to a partition, is left out), one row
+	// per column pair in the key's order
+	PGPostgresResult *keys = [self run:@"SELECT con.conname::text AS n, cl.relname::text AS t, a.attname::text AS c, fc.relname::text AS rt, fa.attname::text AS rc "
+										"FROM pg_catalog.pg_constraint con "
+										"JOIN pg_catalog.pg_class cl ON cl.oid = con.conrelid "
+										"JOIN pg_catalog.pg_namespace ns ON ns.oid = cl.relnamespace "
+										"JOIN pg_catalog.pg_class fc ON fc.oid = con.confrelid "
+										"JOIN pg_catalog.pg_namespace fns ON fns.oid = fc.relnamespace "
+										"CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(col, fcol, ord) "
+										"JOIN pg_catalog.pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.col "
+										"JOIN pg_catalog.pg_attribute fa ON fa.attrelid = con.confrelid AND fa.attnum = k.fcol "
+										"WHERE con.contype = 'f' AND ns.nspname = $1::text AND fns.nspname = $1::text "
+										"AND NOT cl.relispartition AND NOT fc.relispartition "
+										"ORDER BY cl.relname COLLATE \"C\", con.conname COLLATE \"C\", k.ord"
+								values:values error:error];
+	if (!keys) return nil;
+
+	NSMutableArray *columnRows = [NSMutableArray array];
+	for (NSDictionary *row in columns) {
+		[columnRows addObject:@{@"table": [row objectForKey:@"t"] ?: [NSNull null], @"column": [row objectForKey:@"c"] ?: [NSNull null],
+								@"type": [row objectForKey:@"ty"] ?: @"", @"nullable": [row objectForKey:@"nu"] ?: @"false",
+								@"primaryKey": [row objectForKey:@"pk"] ?: @"false"}];
+	}
+	NSMutableArray *keyRows = [NSMutableArray array];
+	for (NSDictionary *row in keys) {
+		[keyRows addObject:@{@"name": [row objectForKey:@"n"] ?: [NSNull null], @"table": [row objectForKey:@"t"] ?: [NSNull null],
+							 @"column": [row objectForKey:@"c"] ?: [NSNull null], @"referencedTable": [row objectForKey:@"rt"] ?: [NSNull null],
+							 @"referencedColumn": [row objectForKey:@"rc"] ?: [NSNull null]}];
+	}
+	return [SPERDiagram diagramWithColumnRows:columnRows foreignKeyRows:keyRows];
 }
 
 /// A new database name the server takes as it is: not empty, at most NAMEDATALEN - 1 (63) bytes in UTF-8 (a longer

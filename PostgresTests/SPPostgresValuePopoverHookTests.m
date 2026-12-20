@@ -277,8 +277,8 @@ static NSString *SPRepeated(NSString *unit, NSUInteger length)
 	XCTAssertTrue(cell.pickerIconActive, @"a text foreign key: the picker serves it");
 	XCTAssertTrue(cell.valueIconActive);
 	NSRect frame = NSMakeRect(0, 0, 200, 17);
-	// From the right edge: the picker icon, the arrow, the value icon
-	NSRect picker = SPTextButtonSlotRect(frame, 0), arrow = SPTextButtonSlotRect(frame, 1), value = SPTextButtonSlotRect(frame, 2);
+	// From the right edge: the picker icon, the value icon, the arrow (the value icon right of the arrow)
+	NSRect picker = SPTextButtonSlotRect(frame, 0), value = SPTextButtonSlotRect(frame, 1), arrow = SPTextButtonSlotRect(frame, 2);
 	XCTAssertEqual([cell buttonAtPoint:NSMakePoint(NSMidX(arrow), 8) inCellFrame:frame], SPTextAndLinkCellLinkButton);
 	XCTAssertEqual([cell buttonAtPoint:NSMakePoint(NSMidX(picker), 8) inCellFrame:frame], SPTextAndLinkCellPickerButton);
 	XCTAssertEqual([cell buttonAtPoint:NSMakePoint(NSMidX(value), 8) inCellFrame:frame], SPTextAndLinkCellValueButton);

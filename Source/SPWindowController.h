@@ -52,6 +52,10 @@ __attribute__((visibility("default")))
 	// The selected tab's document of any engine (not retained, like selectedTableDocument).
 	// Equal to selectedTableDocument whenever the selected tab is a MySQL tab.
 	id <SPWindowTabDocument> selectedTabDocument;
+
+	// The red "PRODUCTION · <name>" band under the toolbar (see -_updateProductionBand)
+	NSTitlebarAccessoryViewController *productionBand;
+	NSTextField *productionBandLabel;
 }
 
 // Database connection management

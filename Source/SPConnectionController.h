@@ -63,6 +63,8 @@
 	NSSplitView *databaseConnectionView;
 #endif
 	NSOpenPanel *keySelectionPanel;
+	NSPopUpButton *sshKeyPopUp;          // the SSH Key row (built in code, under SSH Password)
+	NSInteger sshNoKey;
 	NSUserDefaults *prefs;
 
 	BOOL cancellingConnection;
@@ -81,6 +83,7 @@
 	NSString *socket;
 	NSString *port;
 	NSInteger colorIndex;
+	BOOL production;
 	BOOL useCompression;
 	
 	// SSL details
@@ -191,6 +194,9 @@
 	BOOL isApplyingFavoritesFilter;
 	BOOL isLayingOutConnectionDetails;
 #endif
+
+	// The "Production" checkbox under each form's colour row (see -_addProductionOptionToForms)
+	NSMutableArray *productionCheckboxes;
 }
 
 @property (readwrite, assign) id <SPConnectionControllerDelegateProtocol, NSObject> delegate;
@@ -204,6 +210,9 @@
 @property (readwrite, retain) NSString *port;
 @property (readwrite, assign) NSInteger useSSL;
 @property (readwrite, assign) NSInteger colorIndex;
+/// A production connection (SPFavoriteProductionKey): a PRODUCTION badge in the favorites list, a red tab and a
+/// PRODUCTION band in the window while connected.
+@property (readwrite, assign) BOOL production;
 @property (readwrite, assign) NSInteger sslKeyFileLocationEnabled;
 @property (readwrite, retain) NSString *sslKeyFileLocation;
 @property (readwrite, assign) NSInteger sslCertificateFileLocationEnabled;
@@ -215,6 +224,8 @@
 @property (readwrite, retain) NSString *sshPassword;
 @property (readwrite, assign) NSInteger sshKeyLocationEnabled;
 @property (readwrite, retain) NSString *sshKeyLocation;
+/// No SSH key (a password only); saved as sshNoKey = 1.
+@property (readwrite, assign) NSInteger sshNoKey;
 @property (readwrite, retain) NSString *sshPort;
 @property (readwrite, copy, nonatomic) NSString *connectionKeychainID;
 @property (readwrite, retain) NSString *connectionKeychainItemName;
@@ -247,6 +258,8 @@
 // Interface interaction
 - (void)nodeDoubleClicked:(id)sender;
 - (IBAction)chooseKeyLocation:(id)sender;
+/// The SSH Key pop-up (SPSSHKeyMenu: Default Keys, No SSH key, the keys of Settings ▸ SSH Keys by name, Manage SSH Keys…).
+- (IBAction)sshKeyPopUpChanged:(id)sender;
 - (IBAction)showHelp:(id)sender;
 - (IBAction)updateSSLInterface:(id)sender;
 - (IBAction)updateKeyLocationFileVisibility:(id)sender;

@@ -59,6 +59,23 @@ __attribute__((visibility("default"))) BOOL SPMoveTransferToolbarItemAfterQueryI
 __attribute__((visibility("default"))) BOOL SPPlaceUsersToolbarItemAfterTransferIfNeeded(NSToolbar *toolbar, NSUserDefaults *defaults);
 
 /**
+ * The ER Diagram image (SPMainToolbarERDiagram): two tables joined by a key, drawn on a 24 pt canvas like the other
+ * compact toolbar images. A template image.
+ */
+__attribute__((visibility("default"))) NSImage *SPERDiagramToolbarImage(void);
+
+/**
+ * A saved layout from before the ER Diagram item existed lacks it: insert it once, right after Users (else after
+ * Transfer, else after Query, else before Console, else at the end), and record that under SPToolbarERDiagramItemAdded
+ * in `defaults`. A layout that has it is left as it is (and recorded). Once recorded nothing is inserted again, so
+ * removing or placing the item with Customize Toolbar sticks. Call once the toolbar is in a window (after Users is
+ * placed): before that it has no items, and nothing is inserted or recorded.
+ *
+ * Returns YES if the item was inserted.
+ */
+__attribute__((visibility("default"))) BOOL SPInsertERDiagramToolbarItemIfNeeded(NSToolbar *toolbar, NSUserDefaults *defaults);
+
+/**
  * A toolbar item that is never enabled: -setEnabled: always stores NO and validation keeps it so.
  * (Used for MySQL's Transfer item, which SPConnectionController's "enable every item" after a
  * connect would otherwise enable.)

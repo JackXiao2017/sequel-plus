@@ -32,6 +32,11 @@
 #import "SPTablesPreferencePane.h"
 #import "SPEditorPreferencePane.h"
 #import "SPGeneralPreferencePane.h"
+#import "SPSyncPreferencePane.h"
+#import "SPSSHKeysPreferencePane.h"
+
+/// Wide enough for the 7 toolbar icons with their labels (measured: 750 pt fits them)
+static const CGFloat SPPreferencesWindowWidth = 860;
 
 @interface SPPreferenceController () <NSWindowDelegate>
 
@@ -50,6 +55,8 @@
 @synthesize editorPreferencePane;
 @synthesize autoUpdatePreferencePane;
 @synthesize networkPreferencePane;
+@synthesize syncPreferencePane;
+@synthesize sshKeysPreferencePane;
 @synthesize fontChangeTarget;
 
 - (id)init
@@ -65,7 +72,11 @@
  * Sets up various interface controls once the window is loaded.
  */
 - (void)windowDidLoad
-{		
+{
+	// Settings ▸ Sync is built in code (no nib); the others come from Preferences.xib
+	syncPreferencePane = [[SPSyncPreferencePane alloc] init];
+	sshKeysPreferencePane = [[SPSSHKeysPreferencePane alloc] init];
+
 	[self _setupToolbar];
 
 	preferencePanes = [[NSArray alloc] initWithObjects:
@@ -75,11 +86,24 @@
 					   editorPreferencePane,
 					   autoUpdatePreferencePane,
 					   networkPreferencePane,
+					   syncPreferencePane,
+					   sshKeysPreferencePane,
 					   nil];
 }
 
 #pragma mark -
 #pragma mark Toolbar item IBAction methods
+
+- (void)showPaneWithIdentifier:(NSString *)identifier
+{
+	[self showWindow:self];
+	for (NSToolbarItem *item in [[[self window] toolbar] items]) {
+		if ([[item itemIdentifier] isEqualToString:identifier]) {
+			[self displayPreferencePane:item];
+			break;
+		}
+	}
+}
 
 - (IBAction)displayPreferencePane:(id)sender
 {	
@@ -199,6 +223,24 @@
 	[networkItem setTarget:self];
 	[networkItem setAction:@selector(displayPreferencePane:)];
 
+	// Sync preferences
+	syncItem = [[NSToolbarItem alloc] initWithItemIdentifier:[syncPreferencePane preferencePaneIdentifier]];
+
+	[syncItem setLabel:[syncPreferencePane preferencePaneName]];
+	[syncItem setImage:[syncPreferencePane preferencePaneIcon]];
+	[syncItem setToolTip:[syncPreferencePane preferencePaneToolTip]];
+	[syncItem setTarget:self];
+	[syncItem setAction:@selector(displayPreferencePane:)];
+
+	// SSH Keys preferences
+	sshKeysItem = [[NSToolbarItem alloc] initWithItemIdentifier:[sshKeysPreferencePane preferencePaneIdentifier]];
+
+	[sshKeysItem setLabel:[sshKeysPreferencePane preferencePaneName]];
+	[sshKeysItem setImage:[sshKeysPreferencePane preferencePaneIcon]];
+	[sshKeysItem setToolTip:[sshKeysPreferencePane preferencePaneToolTip]];
+	[sshKeysItem setTarget:self];
+	[sshKeysItem setAction:@selector(displayPreferencePane:)];
+
 	[toolbar setDelegate:self];
 	[toolbar setSelectedItemIdentifier:[generalPreferencePane preferencePaneIdentifier]];
 	[toolbar setAllowsUserCustomization:NO];
@@ -217,13 +259,21 @@
 	// Remove all subviews
 	for (NSView *subview in [[[self window] contentView] subviews]) [subview removeFromSuperview];
   
+	// The window is wide enough for every toolbar icon (a narrower one hides some behind the toolbar's » menu); a
+	// narrower pane is centred in it
+	NSSize viewSize = [view frame].size;
+	NSView *container = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, MAX(viewSize.width, SPPreferencesWindowWidth), viewSize.height)] autorelease];
+
+	[container addSubview:view];
+	[view setFrameOrigin:NSMakePoint(floor((NSWidth([container frame]) - viewSize.width) / 2), 0)];
+
 	// Resize window
-	[[self window] resizeForContentView:view titleBarVisible:YES];
-  
+	[[self window] resizeForContentView:container titleBarVisible:YES];
+
 	// Add view
-	[[[self window] contentView] addSubview:view];
-	
-	[view setFrameOrigin:NSMakePoint(0, 0)];
+	[[[self window] contentView] addSubview:container];
+
+	[container setFrameOrigin:NSMakePoint(0, 0)];
 }
 
 #pragma mark - SPPreferenceControllerDelegate
@@ -280,6 +330,12 @@
 	else if ([itemIdentifier isEqualToString:SPPreferenceToolbarShortcuts]) {
 		return shortcutItem;
 	}
+	else if ([itemIdentifier isEqualToString:SPPreferenceToolbarSync]) {
+		return syncItem;
+	}
+	else if ([itemIdentifier isEqualToString:SPPreferenceToolbarSSHKeys]) {
+		return sshKeysItem;
+	}
 
 	return [[[NSToolbarItem alloc] initWithItemIdentifier:itemIdentifier] autorelease];
 }
@@ -293,7 +349,9 @@
 			 SPPreferenceToolbarEditor,
 			 SPPreferenceToolbarShortcuts,
 			 SPPreferenceToolbarAutoUpdate,
-			 SPPreferenceToolbarNetwork
+			 SPPreferenceToolbarNetwork,
+			 SPPreferenceToolbarSync,
+			 SPPreferenceToolbarSSHKeys
 			 ];
 }
 
@@ -306,7 +364,9 @@
 			 SPPreferenceToolbarEditor,
 			 SPPreferenceToolbarShortcuts,
 			 SPPreferenceToolbarAutoUpdate,
-			 SPPreferenceToolbarNetwork
+			 SPPreferenceToolbarNetwork,
+			 SPPreferenceToolbarSync,
+			 SPPreferenceToolbarSSHKeys
 			 ];
 }
 
@@ -319,7 +379,9 @@
 			 SPPreferenceToolbarEditor,
 			 SPPreferenceToolbarShortcuts,
 			 SPPreferenceToolbarAutoUpdate,
-			 SPPreferenceToolbarNetwork
+			 SPPreferenceToolbarNetwork,
+			 SPPreferenceToolbarSync,
+			 SPPreferenceToolbarSSHKeys
 			 ];
 }
 
@@ -334,6 +396,10 @@
 	SPClear(editorItem);
 	SPClear(autoUpdateItem);
 	SPClear(networkItem);
+	SPClear(syncItem);
+	SPClear(syncPreferencePane);
+	SPClear(sshKeysItem);
+	SPClear(sshKeysPreferencePane);
 	
 	[super dealloc];
 }

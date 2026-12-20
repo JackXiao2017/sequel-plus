@@ -164,6 +164,7 @@ typedef NS_ENUM(NSInteger, SPTableContentFilterSource) {
 	NSColor *binhexHighlightColor;
 
 	SPFieldEditorController *fieldEditor;
+	id reeditValue; // the value a view's cell is edited again from, after a production save was cancelled
 	BOOL datePickerOpen;    // the date / time picker is open on a cell
 	BOOL datePickerHandoff; // the picker's value is going into the cell's in-place editor
 	// The foreign key value picker (datePickerOpen / datePickerHandoff cover it too); for tests, shown through this

@@ -1,5 +1,6 @@
 #import "SPQueryScriptStore.h"
 #import "SPSequelPlusMigration.h"
+#import "SPConstants.h"
 #import <CommonCrypto/CommonDigest.h>
 
 NSString * const SPQueryScriptEngineMySQL = @"mysql";
@@ -78,6 +79,13 @@ static NSString *SPQueryScriptPart(NSString *value)
 	return [[script dataUsingEncoding:NSUTF8StringEncoding] writeToURL:fileURL options:NSDataWritingAtomic error:error];
 }
 
+- (long long)editedAtForKey:(NSString *)key
+{
+	if (![key length]) return 0;
+	NSDate *date = [[[NSFileManager defaultManager] attributesOfItemAtPath:[[self fileURLForKey:key] path] error:NULL] fileModificationDate];
+	return date ? (long long)llround([date timeIntervalSince1970] * 1000.0) : 0;
+}
+
 + (NSString *)keyForEngine:(NSString *)engine favoriteID:(NSString *)favoriteID
 {
 	if (![favoriteID length]) return nil;
@@ -94,13 +102,37 @@ static NSString *SPQueryScriptPart(NSString *value)
 
 @end
 
+#if TARGET_OS_IPHONE
+// SPQueryScriptAutosaver is Mac-only (see the header)
+#else
 @implementation SPQueryScriptAutosaver {
 	SPQueryScriptStore *store;
 	BOOL edited;
 	BOOL loading;
+	NSString *shownScript; // what the editor showed when it was last loaded, saved or replaced by sync
+	void (^replaceText)(NSString *script);
+	void (^backupText)(NSString *text, NSString *key);
 }
 
-@synthesize key, textView, delay;
+@synthesize key, textView, delay, replaceText, backupText;
+
+static void (^SPQueryScriptDefaultBackupText)(NSString *, NSString *) = nil;
+
++ (void (^)(NSString *, NSString *))defaultBackupText
+{
+	@synchronized ([SPQueryScriptAutosaver class]) {
+		return [[SPQueryScriptDefaultBackupText retain] autorelease];
+	}
+}
+
++ (void)setDefaultBackupText:(void (^)(NSString *, NSString *))handler
+{
+	@synchronized ([SPQueryScriptAutosaver class]) {
+		void (^copy)(NSString *, NSString *) = [handler copy];
+		[SPQueryScriptDefaultBackupText release];
+		SPQueryScriptDefaultBackupText = copy;
+	}
+}
 
 - (instancetype)initWithTextView:(NSTextView *)theTextView store:(SPQueryScriptStore *)theStore key:(NSString *)theKey
 {
@@ -112,6 +144,7 @@ static NSString *SPQueryScriptPart(NSString *value)
 		if (textView && [key length]) {
 			[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_textDidChange:) name:NSTextDidChangeNotification object:textView];
 			[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_applicationWillTerminate:) name:NSApplicationWillTerminateNotification object:nil];
+			[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_scriptDidChangeExternally:) name:SPQueryScriptDidChangeExternallyNotification object:nil];
 		}
 	}
 	return self;
@@ -122,6 +155,9 @@ static NSString *SPQueryScriptPart(NSString *value)
 	[self invalidate];
 	[store release];
 	[key release];
+	[shownScript release];
+	[replaceText release];
+	[backupText release];
 	[super dealloc];
 }
 
@@ -148,7 +184,45 @@ static NSString *SPQueryScriptPart(NSString *value)
 	if (insert) insert(script);
 	else [textView setString:script];
 	loading = NO;
+	[self _setShownScript:[textView string]];
 	return YES;
+}
+
+- (void)_setShownScript:(NSString *)script
+{
+	NSString *copy = [script copy];
+	[shownScript release];
+	shownScript = copy;
+}
+
+/// Sync wrote this key's script: shown when the editor has no unsaved edit and still shows what was loaded, saved or
+/// last replaced (or nothing); otherwise the editor's text is kept and its next save makes it the later edit.
+- (void)_scriptDidChangeExternally:(NSNotification *)notification
+{
+	if (!textView || edited || loading) return;
+	id changedKey = [[notification userInfo] objectForKey:@"key"];
+	if (![changedKey isKindOfClass:[NSString class]] || ![changedKey isEqualToString:key]) return;
+
+	NSString *current = [textView string];
+	if ([current length] && ![current isEqualToString:shownScript]) return; // text set by code, never saved: kept
+	NSString *script = [store scriptForKey:key] ?: @"";
+	if ([script isEqualToString:current]) { [self _setShownScript:current]; return; }
+
+	loading = YES;
+	if (replaceText) {
+		replaceText(script);
+	} else {
+		NSRange all = NSMakeRange(0, [current length]);
+		if ([textView shouldChangeTextInRange:all replacementString:script]) { // undoable, and the editor redraws/highlights
+			[[textView textStorage] replaceCharactersInRange:all withString:script];
+			[textView didChangeText];
+		} else {
+			[textView setString:script];
+		}
+		[textView setSelectedRange:NSMakeRange(0, 0)];
+	}
+	loading = NO;
+	[self _setShownScript:[textView string]];
 }
 
 - (void)saveIfEdited
@@ -158,9 +232,21 @@ static NSString *SPQueryScriptPart(NSString *value)
 	edited = NO;
 
 	NSError *error = nil;
-	if (![store saveScript:[[[textView string] copy] autorelease] forKey:key error:&error]) {
-		NSLog(@"The Query editor's text could not be saved: %@", error ? [error localizedDescription] : @"no key");
+	NSString *text = [[[textView string] copy] autorelease];
+	// A script this editor never showed (sync wrote it while the editor had an unsaved edit or text of its own) is
+	// backed up before this save replaces it, so the later edit wins without losing the other one
+	NSString *onDisk = [store scriptForKey:key];
+	// This editor's own handler, else the one installed now (sync may have been switched on or off since it opened)
+	void (^backup)(NSString *, NSString *) = backupText ?: [SPQueryScriptAutosaver defaultBackupText];
+	if (backup && [onDisk length] && ![onDisk isEqualToString:(shownScript ?: @"")] && ![onDisk isEqualToString:text]) {
+		backup(onDisk, key);
 	}
+	if (![store saveScript:text forKey:key error:&error]) {
+		NSLog(@"The Query editor's text could not be saved: %@", error ? [error localizedDescription] : @"no key");
+	} else {
+		[[NSNotificationCenter defaultCenter] postNotificationName:SPQueryScriptDidSaveNotification object:store userInfo:@{@"key": key}];
+	}
+	[self _setShownScript:text];
 }
 
 - (void)invalidate
@@ -169,6 +255,9 @@ static NSString *SPQueryScriptPart(NSString *value)
 	[self saveIfEdited];
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 	textView = nil;
+	[self setReplaceText:nil]; // the owner's block may refer to the owner
+	[self setBackupText:nil];
 }
 
 @end
+#endif

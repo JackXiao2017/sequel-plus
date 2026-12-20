@@ -14,6 +14,9 @@
 #import "../Source/SPConnectionSummary.h"
 #import "../Source/Postgres/SPPostgresAlterDatabaseSheet.h"
 #import "../Source/Postgres/SPPostgresTaskRunner.h"
+#import "../Source/ERDiagram/SPERDiagram.h"
+#import "../Source/ERDiagram/SPERDiagramView.h"
+#import "../Source/ERDiagram/SPERDiagramWindowController.h"
 
 static const NSUInteger SPDatabaseMenuTestPort = 55418;
 
@@ -30,6 +33,7 @@ static const NSUInteger SPDatabaseMenuTestPort = 55418;
 - (IBAction)showServerProcesses:(id)sender;
 - (IBAction)openDatabaseInNewTab:(id)sender;
 - (IBAction)alterDatabase:(id)sender;
+- (IBAction)showERDiagram:(id)sender;
 - (SPPostgresServerListSheet *)serverProcessesWindow;
 - (void)_tearDown;
 @end
@@ -426,12 +430,46 @@ static const NSUInteger SPDatabaseMenuTestPort = 55418;
 
 #pragma mark - The document's menu
 
+/// Database ▸ Show ER Diagram…: a window of the selected schema's tables, read on the tab's runner; the tab closing closes it.
+- (void)testShowERDiagramFromTheMenu
+{
+	[self openDocument];
+	SPPostgresDocument *document = self.document;
+	NSString *schema = [document.sidebar selectedSchema];
+	XCTAssertGreaterThan(schema.length, 0u);
+	PGPostgresConnection *admin = [SPPostgresTestServers connectedConnectionOnPort:SPDatabaseMenuTestPort database:@"pgkit_test"];
+	NSUInteger tables = [[[[SPPostgresCatalog alloc] initWithConnection:admin] tableNamesInSchema:schema error:NULL] count];
+	XCTAssertGreaterThan(tables, 0u, @"the test data has tables in %@", schema);
+
+	[document showERDiagram:nil];
+	XCTAssertEqual([SPERDiagramWindowController openControllers].count, 1u);
+	SPERDiagramWindowController *diagram = [SPERDiagramWindowController openControllers].firstObject;
+	XCTAssertEqualObjects(diagram.key, ([NSString stringWithFormat:@"pgkit_test.%@", schema]));
+	XCTAssertEqualObjects(diagram.window.title, ([NSString stringWithFormat:@"ER Diagram — pgkit_test.%@", schema]));
+	XCTAssertNil([[self.controller window] attachedSheet], @"a window of its own");
+	XCTAssertTrue([self spinUntil:^BOOL{ return !diagram.isLoading; } timeout:30]);
+	XCTAssertNotNil(diagram.diagramView.diagram, @"%@", diagram.statusLabel.stringValue);
+	XCTAssertGreaterThan(diagram.diagramView.diagram.tables.count, 0u);
+	XCTAssertTrue([diagram.statusLabel.stringValue containsString:@" foreign key"], @"%@", diagram.statusLabel.stringValue);
+
+	// Asked again: the same window, read again
+	[document showERDiagram:nil];
+	XCTAssertEqual([SPERDiagramWindowController openControllers].firstObject, diagram);
+	XCTAssertTrue([self spinUntil:^BOOL{ return !diagram.isLoading; } timeout:30]);
+
+	// The tab closing closes it
+	[document _tearDown];
+	XCTAssertEqual([SPERDiagramWindowController openControllers].count, 0u);
+	XCTAssertFalse(diagram.window.isVisible);
+}
+
 - (void)testMenuItemsValidate
 {
 	[self openDocument];
 	SPPostgresDocument *document = self.document;
 	for (NSString *name in @[@"showGotoDatabase:", @"addDatabase:", @"removeDatabase:", @"copyDatabase:", @"renameDatabase:", @"refreshTables:",
-							 @"setDatabases:", @"openDatabaseInNewTab:", @"showServerVariables:", @"showServerProcesses:", @"showUserManager:", @"alterDatabase:"]) {
+							 @"setDatabases:", @"openDatabaseInNewTab:", @"showServerVariables:", @"showServerProcesses:", @"showUserManager:", @"alterDatabase:",
+							 @"showERDiagram:"]) {
 		XCTAssertTrue([document validateMenuItem:[self itemWithAction:NSSelectorFromString(name)]], @"%@", name);
 	}
 	// No PostgreSQL equivalent
@@ -443,6 +481,7 @@ static const NSUInteger SPDatabaseMenuTestPort = 55418;
 	XCTAssertTrue([self spinUntil:^BOOL{ return document.isProcessing; } timeout:5]);
 	XCTAssertFalse([document validateMenuItem:[self itemWithAction:@selector(addDatabase:)]]);
 	XCTAssertFalse([document validateMenuItem:[self itemWithAction:@selector(refreshTables:)]]);
+	XCTAssertFalse([document validateMenuItem:[self itemWithAction:NSSelectorFromString(@"showERDiagram:")]]);
 	XCTAssertTrue([self waitIdle]);
 }
 

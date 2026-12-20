@@ -31,6 +31,7 @@
 //  More info at <https://github.com/sequelpro/sequelpro>
 
 #import "SPSSHTunnel.h"
+#import "SPSSHDefaultKeys.h"
 #import "RegexKitLite.h"
 #import "SPKeychain.h"
 #import "SPAlertSheets.h"
@@ -170,6 +171,11 @@ static unsigned short getRandomPort();
 	return YES;
 }
 
+- (void)setUsesNoKey:(BOOL)noKey
+{
+	usesNoKey = noKey;
+}
+
 /*
  * Sets the keychain name to use to retrieve the password.  This is the recommended and
  * secure way of supplying a password to the SSH tunnel.
@@ -177,6 +183,20 @@ static unsigned short getRandomPort();
 - (BOOL)setPasswordKeychainName:(NSString *)theName account:(NSString *)theAccount
 {
 	if (password) SPClear(password);
+
+	// "Favorites and passwords" sync mode: the password is in the app's sync store, which SequelProTunnelAssistant (a
+	// separate process reading the Keychain itself) can't see, so it is handed over like a typed password: the
+	// assistant asks this tunnel for it over the tunnel connection (getPasswordWithVerificationHash:). Without a synced
+	// password the Keychain name is used as before (e.g. an item this build couldn't read silently).
+	if ([SPKeychain router] && [SPKeychain routesName:theName]) {
+		SPKeychain *keychain = [[SPKeychain alloc] init];
+		NSString *synced = [keychain getPasswordForName:theName account:theAccount];
+		[keychain release];
+		if (synced) {
+			passwordInKeychain = NO;
+			return [self setPassword:synced];
+		}
+	}
 
 	passwordInKeychain = YES;
 	keychainName = [[NSString alloc] initWithString:theName];
@@ -359,9 +379,14 @@ static unsigned short getRandomPort();
 		// Allow three password prompts
 		TA(@"-o",@"NumberOfPasswordPrompts=3");
 
-		// Specify an identity file if available
-		if (identityFilePath) {
-			TA(@"-i", identityFilePath);
+		// No SSH key: a password only. Otherwise the favorite's identity file; without one, the Default Keys (Settings ▸
+		// SSH Keys) in order, then ssh's own ~/.ssh keys (ssh stops trying those once any -i is given)
+		if (usesNoKey) {
+			TA(@"-o", @"PubkeyAuthentication=no");
+		} else {
+			for (NSString *identityFile in [[SPSSHDefaultKeys sharedKeys] identityFilesForKeyFile:identityFilePath]) {
+				TA(@"-i", identityFile);
+			}
 		}
 
 		// If keepalive is set in the preferences, use the same value for the SSH tunnel
@@ -693,6 +718,18 @@ static unsigned short getRandomPort();
 	if (![theHash isEqualToString:tunnelConnectionVerifyHash]) return nil;
 	
 	if (passwordPromptCancelled) return nil;
+
+	// "Favorites and passwords" sync mode: a key passphrase synced from the Keychain's "SSH" item (which the assistant
+	// looked for in the Keychain before asking) is answered without a prompt
+	if ([SPKeychain router]) {
+		NSString *keyName = [theQuery stringByMatching:@"^\\s*Enter passphrase for key \\'(.*)\\':\\s*$" capture:1L];
+		if (keyName) {
+			SPKeychain *keychain = [[SPKeychain alloc] init];
+			NSString *synced = [keychain getPasswordForName:@"SSH" account:keyName];
+			[keychain release];
+			if (synced) return [[synced retain] autorelease];
+		}
+	}
 
 	// Lock the answer available lock
 	[[answerAvailableLock onMainThread] lock];

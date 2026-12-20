@@ -11,7 +11,9 @@
 //  Revert; the colors are only drawn, the text stays plain. A gutter shows line numbers, and, with a format clicked,
 //  fold arrows on the lines that start a multi-line block (a JSON object or array, an XML / HTML element or comment):
 //  a folded block shows as ⋯ (its text is all still there for Save, copy and undo); clicking the ⋯ or moving the caret
-//  into it unfolds it, and typing, Format, Compact or Revert unfold everything.
+//  into it unfolds it, and typing, Format, Compact or Revert unfold everything. Export as File… writes the text as shown
+//  (UTF-8) to a file the person picks, as JSON, XML, HTML or plain text (suggested: the format clicked, else what the
+//  text looks like); it is not a write to the database, also offered when the cell can't be edited.
 //
 //  docs/superpowers/specs/2026-11-22-long-text-value-popover-design.md
 //
@@ -52,6 +54,13 @@ __attribute__((visibility("default")))
 /// Texts longer than this (characters) are not colored: 512 * 1024.
 @property NSUInteger colorLimit;
 
+/// Export as File…'s file: given the suggested file name (the column's name with suggestedFileExtension) and that
+/// extension, returns where to write, or nil (cancelled). nil (the default): a save panel with a Format menu.
+@property (copy, nullable) NSURL *_Nullable (^fileChooser)(NSString *suggestedName, NSString *extension);
+
+/// "json", "xml", "html" or "txt": the format last clicked (until Revert), else what the text looks like.
+@property (readonly) NSString *suggestedFileExtension;
+
 /// The stored value is NULL (opened as empty text): the title says NULL, and Save stays off until something is typed.
 @property (nonatomic) BOOL valueIsNull;
 
@@ -82,6 +91,7 @@ __attribute__((visibility("default")))
 @property (readonly) NSButton *revertButton;
 @property (readonly) NSButton *saveButton;
 @property (readonly) NSButton *cancelButton;
+@property (readonly) NSButton *exportButton;
 @property (readonly) BOOL busy;   // a background format is running
 
 - (void)formatJSON;
@@ -91,6 +101,7 @@ __attribute__((visibility("default")))
 - (void)revert;
 - (void)save;
 - (void)cancel;
+- (void)exportToFile;
 
 @end
 

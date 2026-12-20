@@ -24,6 +24,7 @@ static NSString * const SPTestTableInfo = @"SwitchToTableInfoToolbarItemIdentifi
 static NSString * const SPTestRelations = @"SwitchToTableRelationsToolbarItemIdentifier";
 static NSString * const SPTestTriggers = @"SwitchToTableTriggersToolbarItemIdentifier";
 static NSString * const SPTestUsers = @"SwitchToUserManagerToolbarItemIdentifier";
+static NSString * const SPTestERDiagram = @"ERDiagramToolbarItemIdentifier";
 
 #pragma mark - Test helpers
 
@@ -100,6 +101,7 @@ static NSString * const SPTestUsers = @"SwitchToUserManagerToolbarItemIdentifier
 	XCTAssertEqualObjects([[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain][SPTestTransferAddedKey], @YES);
 	XCTAssertEqualObjects([[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain][SPTestTransferMovedKey], @YES);
 	XCTAssertEqualObjects([[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain][SPTestUsersPlacedKey], @YES);
+	XCTAssertEqualObjects([[NSUserDefaults standardUserDefaults] volatileDomainForName:NSArgumentDomain][SPTestERDiagramAddedKey], @YES);
 	// MySQL tabs preselect no saved favorite, so they never read a password from the keychain
 	XCTAssertFalse([[NSUserDefaults standardUserDefaults] boolForKey:SPTestSelectLastFavoriteUsedKey]);
 	XCTAssertEqual([[NSUserDefaults standardUserDefaults] integerForKey:SPTestDefaultFavoriteKey], 0);
@@ -218,6 +220,8 @@ static NSString * const SPTestUsers = @"SwitchToUserManagerToolbarItemIdentifier
 	// and Users moves from the right to right after Transfer
 	[expected removeObject:SPTestUsers];
 	[expected insertObject:SPTestUsers atIndex:[expected indexOfObject:SPTestTransfer] + 1];
+	// and ER Diagram comes right after Users
+	[expected insertObject:SPTestERDiagram atIndex:[expected indexOfObject:SPTestUsers] + 1];
 	XCTAssertEqualObjects([mysql toolbarDefaultItemIdentifiers:toolbar], expected);
 
 	// -toolbarAllowedItemIdentifiers: at base commit 72190e4, plus Transfer
@@ -228,8 +232,8 @@ static NSString * const SPTestUsers = @"SwitchToUserManagerToolbarItemIdentifier
 							   NSToolbarCustomizeToolbarItemIdentifier, NSToolbarFlexibleSpaceItemIdentifier,
 							   NSToolbarSpaceItemIdentifier, NSToolbarSeparatorItemIdentifier];
 #pragma clang diagnostic pop
-	XCTAssertEqualObjects([NSSet setWithArray:[mysql toolbarAllowedItemIdentifiers:toolbar]], [NSSet setWithArray:[allowedBefore arrayByAddingObject:SPTestTransfer]]);
-	XCTAssertEqual([[mysql toolbarAllowedItemIdentifiers:toolbar] count], [allowedBefore count] + 1);
+	XCTAssertEqualObjects([NSSet setWithArray:[mysql toolbarAllowedItemIdentifiers:toolbar]], ([NSSet setWithArray:[allowedBefore arrayByAddingObjectsFromArray:@[SPTestTransfer, SPTestERDiagram]]]));
+	XCTAssertEqual([[mysql toolbarAllowedItemIdentifiers:toolbar] count], [allowedBefore count] + 2);
 
 	// The rest of the toolbar is as before
 	XCTAssertEqualObjects([toolbar identifier], SPTestToolbarIdentifier);
@@ -256,6 +260,24 @@ static NSString * const SPTestUsers = @"SwitchToUserManagerToolbarItemIdentifier
 	XCTAssertFalse([mysql validateToolbarItem:created]);
 	XCTAssertFalse([self validate:created asConnectedMySQLDocument:mysql]);
 	XCTAssertTrue([self validate:[self itemWithIdentifier:SPTestContent inToolbar:toolbar] asConnectedMySQLDocument:mysql]);
+}
+
+/// ER Diagram: the document's -showERDiagram:, enabled only with a database selected on a live connection (on a live
+/// server: SPWindowTabsTests -testMySQLShowERDiagram).
+- (void)testMySQLToolbarERDiagramNeedsADatabase
+{
+	id mysql = [self.controller addNewConnection];
+	NSToolbar *toolbar = [[self.controller window] toolbar];
+
+	NSToolbarItem *created = [mysql toolbar:toolbar itemForItemIdentifier:SPTestERDiagram willBeInsertedIntoToolbar:NO];
+	XCTAssertNotNil(created);
+	XCTAssertEqualObjects([created label], @"ER Diagram");
+	XCTAssertNotNil([created image]);
+	XCTAssertEqual([created target], mysql);
+	XCTAssertEqualObjects(NSStringFromSelector([created action]), @"showERDiagram:");
+
+	XCTAssertFalse([mysql validateToolbarItem:created]);
+	XCTAssertFalse([self validate:created asConnectedMySQLDocument:mysql], @"no database selected");
 }
 
 #pragma mark One-time insertion into a saved layout
@@ -483,6 +505,51 @@ static NSString * const SPTestUsers = @"SwitchToUserManagerToolbarItemIdentifier
 	XCTAssertEqualObjects([[third items] valueForKey:@"itemIdentifier"], placed);
 }
 
+- (void)testERDiagramAddedOnceAfterUsers
+{
+	SPToolbarTestsDelegate *delegate = nil;
+	NSArray *saved = @[SPTestDatabase, SPTestQuery, SPTestTransfer, SPTestUsers, NSToolbarFlexibleSpaceItemIdentifier, SPTestHistory, SPTestShowConsole];
+	NSToolbar *toolbar = [self toolbarWithLayout:saved delegate:&delegate];
+	SPToolbarTestsDefaults *defaults = [[SPToolbarTestsDefaults alloc] init];
+
+	XCTAssertTrue(SPInsertERDiagramToolbarItemIfNeeded(toolbar, defaults));
+	NSArray *expected = @[SPTestDatabase, SPTestQuery, SPTestTransfer, SPTestUsers, SPTestERDiagram, NSToolbarFlexibleSpaceItemIdentifier, SPTestHistory, SPTestShowConsole];
+	XCTAssertEqualObjects([[toolbar items] valueForKey:@"itemIdentifier"], expected);
+	XCTAssertEqualObjects(defaults.values[SPTestERDiagramAddedKey], @YES);
+
+	// Removed by the user afterwards: not added again
+	[toolbar removeItemAtIndex:4];
+	XCTAssertFalse(SPInsertERDiagramToolbarItemIfNeeded(toolbar, defaults));
+	XCTAssertFalse([[[toolbar items] valueForKey:@"itemIdentifier"] containsObject:SPTestERDiagram]);
+}
+
+- (void)testERDiagramWithoutUsersGoesAfterTransferElseQueryElseBeforeConsole
+{
+	SPToolbarTestsDelegate *d1 = nil, *d2 = nil, *d3 = nil;
+	NSToolbar *transfer = [self toolbarWithLayout:@[SPTestDatabase, SPTestQuery, SPTestTransfer, SPTestShowConsole] delegate:&d1];
+	XCTAssertTrue(SPInsertERDiagramToolbarItemIfNeeded(transfer, [[SPToolbarTestsDefaults alloc] init]));
+	XCTAssertEqualObjects([[transfer items] valueForKey:@"itemIdentifier"], (@[SPTestDatabase, SPTestQuery, SPTestTransfer, SPTestERDiagram, SPTestShowConsole]));
+
+	NSToolbar *query = [self toolbarWithLayout:@[SPTestDatabase, SPTestQuery, SPTestShowConsole] delegate:&d2];
+	XCTAssertTrue(SPInsertERDiagramToolbarItemIfNeeded(query, [[SPToolbarTestsDefaults alloc] init]));
+	XCTAssertEqualObjects([[query items] valueForKey:@"itemIdentifier"], (@[SPTestDatabase, SPTestQuery, SPTestERDiagram, SPTestShowConsole]));
+
+	NSToolbar *neither = [self toolbarWithLayout:@[SPTestDatabase, SPTestHistory, SPTestShowConsole] delegate:&d3];
+	XCTAssertTrue(SPInsertERDiagramToolbarItemIfNeeded(neither, [[SPToolbarTestsDefaults alloc] init]));
+	XCTAssertEqualObjects([[neither items] valueForKey:@"itemIdentifier"], (@[SPTestDatabase, SPTestHistory, SPTestERDiagram, SPTestShowConsole]));
+}
+
+- (void)testLayoutWithERDiagramIsOnlyRecorded
+{
+	SPToolbarTestsDelegate *delegate = nil;
+	NSArray *saved = @[SPTestERDiagram, SPTestDatabase, SPTestUsers, SPTestShowConsole];
+	NSToolbar *toolbar = [self toolbarWithLayout:saved delegate:&delegate];
+	SPToolbarTestsDefaults *defaults = [[SPToolbarTestsDefaults alloc] init];
+	XCTAssertFalse(SPInsertERDiagramToolbarItemIfNeeded(toolbar, defaults), @"placed by the user: left where it is");
+	XCTAssertEqualObjects([[toolbar items] valueForKey:@"itemIdentifier"], saved);
+	XCTAssertEqualObjects(defaults.values[SPTestERDiagramAddedKey], @YES);
+}
+
 - (void)testStandardDefaultsInTestsNeverInsert
 {
 	// The volatile argument-domain override (see SPToolbarTestsPrefsGuard) reads YES, so the real
@@ -508,6 +575,11 @@ static NSString * const SPTestUsers = @"SwitchToUserManagerToolbarItemIdentifier
 	XCTAssertTrue([prefs boolForKey:SPTestUsersPlacedKey]);
 	XCTAssertFalse(SPPlaceUsersToolbarItemAfterTransferIfNeeded(moved, prefs));
 	XCTAssertEqualObjects([[moved items] valueForKey:@"itemIdentifier"], withTransfer);
+
+	// Nor by adding ER Diagram
+	XCTAssertTrue([prefs boolForKey:SPTestERDiagramAddedKey]);
+	XCTAssertFalse(SPInsertERDiagramToolbarItemIfNeeded(moved, prefs));
+	XCTAssertEqualObjects([[moved items] valueForKey:@"itemIdentifier"], withTransfer);
 }
 
 #pragma mark PostgreSQL
@@ -531,7 +603,7 @@ static NSString * const SPTestUsers = @"SwitchToUserManagerToolbarItemIdentifier
 	XCTAssertEqualObjects([NSSet setWithArray:allowed], mysqlAllowed, @"identical to MySQL's");
 
 	NSArray *expected = @[SPTestDatabase, SPTestStructure, SPTestContent, SPTestRelations, SPTestTriggers, SPTestTableInfo,
-						  SPTestQuery, SPTestTransfer, SPTestUsers, NSToolbarFlexibleSpaceItemIdentifier, SPTestHistory, SPTestShowConsole];
+						  SPTestQuery, SPTestTransfer, SPTestUsers, SPTestERDiagram, NSToolbarFlexibleSpaceItemIdentifier, SPTestHistory, SPTestShowConsole];
 	XCTAssertEqualObjects([[toolbar delegate] toolbarDefaultItemIdentifiers:toolbar], expected);
 	XCTAssertEqualObjects([mysql toolbarDefaultItemIdentifiers:mysqlToolbar], expected);
 	XCTAssertEqualObjects([[toolbar items] valueForKey:@"itemIdentifier"], expected);
@@ -576,8 +648,12 @@ static NSString * const SPTestUsers = @"SwitchToUserManagerToolbarItemIdentifier
 		if ([[item itemIdentifier] hasPrefix:@"NSToolbar"]) continue;
 		if ([self isEnabled:item forDocument:postgres]) [enabled addObject:[item itemIdentifier]];
 	}
-	// Content needs a selected table; Query works without one; Users opens the Users sheet, Transfer the Transfer sheet
-	XCTAssertEqualObjects(enabled, (@[SPTestDatabase, SPTestQuery, SPTestTransfer, SPTestUsers, SPTestShowConsole]));
+	// Content needs a selected table; Query works without one; Users opens the Users sheet, Transfer the Transfer sheet,
+	// ER Diagram the selected schema's diagram
+	XCTAssertEqualObjects(enabled, (@[SPTestDatabase, SPTestQuery, SPTestTransfer, SPTestUsers, SPTestERDiagram, SPTestShowConsole]));
+	NSToolbarItem *diagram = [self itemWithIdentifier:SPTestERDiagram inToolbar:toolbar];
+	XCTAssertEqual([diagram target], postgres);
+	XCTAssertEqualObjects(NSStringFromSelector([diagram action]), @"showERDiagram:");
 
 	// History is a view item with both segments disabled (as on a MySQL connection screen)
 	NSToolbarItem *history = [self itemWithIdentifier:SPTestHistory inToolbar:toolbar];

@@ -386,7 +386,8 @@ static char SPPostgresConnectorProxyKey;
 		[keychain release];
 	}
 
-	if ([[favorite sshKeyPath] length]) [theTunnel setKeyFilePath:[favorite sshKeyPath]];
+	if ([favorite sshNoKey]) [theTunnel setUsesNoKey:YES];
+	else if ([[favorite sshKeyPath] length]) [theTunnel setKeyFilePath:[favorite sshKeyPath]];
 
 	[theTunnel setConnectionStateChangeSelector:@selector(sshTunnelStateChanged:) delegate:proxy];
 

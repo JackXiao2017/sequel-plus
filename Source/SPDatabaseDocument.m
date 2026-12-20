@@ -46,6 +46,7 @@
 #import "SPSplitView.h"
 #import "SPQueryController.h"
 #import "SPWindowController.h"
+#import "SPFavoriteTextFieldCell.h"
 #import "SPNavigatorController.h"
 #import "SPSQLParser.h"
 #import "SPTableData.h"
@@ -90,6 +91,10 @@
 #import "SPMySQLTransferController.h"
 #import "SPLoadingSheet.h"
 #import "SPMainToolbar.h"
+#import "Postgres/SPPostgresNameSheet.h"
+#import "ERDiagram/SPERDiagram.h"
+#import "ERDiagram/SPERDiagramMySQLReader.h"
+#import "ERDiagram/SPERDiagramWindowController.h"
 
 #import <SPMySQL/SPMySQL.h>
 
@@ -973,7 +978,7 @@ static BOOL isOSAtLeast10_14;
 }
 
 /**
- * opens sheet to ask user if he really wants to delete the db
+ * Database ▸ Delete Database…: the selected database, dropped once its name is typed (as PostgreSQL's Delete Database…).
  */
 - (IBAction)removeDatabase:(id)sender
 {
@@ -984,30 +989,42 @@ static BOOL isOSAtLeast10_14;
 
 	if (![tablesListInstance selectionShouldChangeInTableView:nil]) return;
 
-	NSAlert *alert = [NSAlert alertWithMessageText:[NSString stringWithFormat:NSLocalizedString(@"Delete database '%@'?", @"delete database message"), [self database]]
-	                                 defaultButton:NSLocalizedString(@"Delete", @"delete button")
-	                               alternateButton:NSLocalizedString(@"Cancel", @"cancel button")
-	                                   otherButton:nil
-	                     informativeTextWithFormat:NSLocalizedString(@"Are you sure you want to delete the database '%@'? This operation cannot be undone.", @"delete database informative message"), [self database]];
+	NSString *database = [[[self database] copy] autorelease];
+	if (![database length]) return;
 
-	NSArray *buttons = [alert buttons];
+	[SPPostgresNameSheet beginOnWindow:parentWindow
+								 title:NSLocalizedString(@"Delete Database", @"delete database sheet title")
+							   message:[NSString stringWithFormat:NSLocalizedString(@"Delete database “%@”? Everything in it is permanently deleted. This can't be undone.\n\nType the database's name to confirm:", @"delete database sheet message"), database]
+						   initialName:@""
+						   buttonTitle:NSLocalizedString(@"Delete", @"delete button")
+						  requiredText:database
+							completion:^(NSString *name) {
+		// Only the typed name, and only while that database is still the selected one
+		if (![name isEqualToString:database] || ![[self database] isEqualToString:database]) return;
+		[self _removeDatabase];
+	}];
+}
 
-#ifndef SP_CODA
-	// Change the alert's cancel button to have the key equivalent of return
-	[[buttons objectAtIndex:0] setKeyEquivalent:@"d"];
-	[[buttons objectAtIndex:0] setKeyEquivalentModifierMask:NSEventModifierFlagCommand];
-	[[buttons objectAtIndex:1] setKeyEquivalent:@"\r"];
-#else
-	[[buttons objectAtIndex:1] setKeyEquivalent:@"\e"]; // Esc = Cancel
-	[[buttons objectAtIndex:0] setKeyEquivalent:@"\r"]; // Return = OK
-#endif
-
-	[alert setAlertStyle:NSCriticalAlertStyle];
-
-	[alert beginSheetModalForWindow:parentWindow
-	                  modalDelegate:self
-	                 didEndSelector:@selector(sheetDidEnd:returnCode:contextInfo:)
-	                    contextInfo:@"removeDatabase"];
+/**
+ * Database ▸ Show ER Diagram…: the selected database's tables and foreign keys in a window of its own, read from
+ * information_schema off the main thread on this tab's connection (as the User Manager's check is). The tab closing
+ * closes it (-parentTabDidClose).
+ */
+- (IBAction)showERDiagram:(id)sender
+{
+	if (![[self database] length] || ![mySQLConnection isConnected]) return;
+	NSString *database = [[[self database] copy] autorelease];
+	SPMySQLConnection *connection = mySQLConnection; // retained by the loader while the window is open
+	NSString *title = [NSString stringWithFormat:NSLocalizedString(@"ER Diagram — %@", @"ER diagram window title: the database (MySQL) or database.schema (PostgreSQL)"), database];
+	[SPERDiagramWindowController showDiagramWithTitle:title owner:self key:database loader:^(SPERDiagramLoadCompletion done) {
+		dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+			NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+			NSError *error = nil;
+			SPERDiagram *diagram = [SPERDiagramMySQLReader diagramForDatabase:database connection:connection error:&error];
+			done(diagram, error);
+			[pool drain];
+		});
+	}];
 }
 
 /**
@@ -1121,14 +1138,8 @@ static BOOL isOSAtLeast10_14;
 		[[sheet window] orderOut:nil];
 	}
 
-	// Remove the current database
-	if ([contextInfo isEqualToString:@"removeDatabase"]) {
-		if (returnCode == NSAlertDefaultReturn) {
-			[self _removeDatabase];
-		}
-	}
 	// Add a new database
-	else if ([contextInfo isEqualToString:@"addDatabase"]) {
+	if ([contextInfo isEqualToString:@"addDatabase"]) {
 		[addDatabaseCharsetHelper setEnabled:NO];
 
 		if (returnCode == NSOKButton) {
@@ -3802,6 +3813,9 @@ static BOOL isOSAtLeast10_14;
 		
 	}
 
+	// Database ▸ Show ER Diagram…: a database selected on a live connection
+	if (action == @selector(showERDiagram:)) return [[self database] length] && [mySQLConnection isConnected];
+
 	// Database specific actions
 	if (action == @selector(import:)               ||
 		action == @selector(removeDatabase:)       ||
@@ -3950,6 +3964,13 @@ static BOOL isOSAtLeast10_14;
 #pragma mark -
 #pragma mark Titlebar Methods
 
+/// The connection's name while connected to a production connection (the window's PRODUCTION band), else nil.
+- (NSString *)productionBannerName
+{
+	if (!_isConnected || [connectionController isConnecting] || ![connectionController production]) return nil;
+	return [self name];
+}
+
 /**
  * Update the window title.
  */
@@ -3980,7 +4001,7 @@ static BOOL isOSAtLeast10_14;
 		tabTitle = windowTitle;
 	} 
 	else {
-		tabColor = [[SPFavoriteColorSupport sharedInstance] colorForIndex:[connectionController colorIndex]];
+		tabColor = [connectionController production] ? [SPFavoriteTextFieldCell productionColor] : [[SPFavoriteColorSupport sharedInstance] colorForIndex:[connectionController colorIndex]];
 		
 		windowTitle = [NSMutableString string];
 		tabTitle = [NSMutableString string];
@@ -4018,6 +4039,11 @@ static BOOL isOSAtLeast10_14;
 			[windowTitle appendFormat:@"/%@", [self table]];
 			if ([tabTitle length]) [tabTitle appendString:@"/"];
 			[tabTitle appendString:[self table]];
+		}
+
+		// A production connection's tab says so (as Sequel Plus for Android)
+		if ([connectionController production]) {
+			[tabTitle insertString:([tabTitle length] ? NSLocalizedString(@"PRODUCTION · ", @"tab label prefix for a production connection") : NSLocalizedString(@"PRODUCTION", @"tab label for a production connection")) atIndex:0];
 		}
 	}
 	
@@ -4198,6 +4224,9 @@ static BOOL isOSAtLeast10_14;
 	else if ([itemIdentifier isEqualToString:SPMainToolbarTransfer]) {
 		action = @selector(showTransfer:);
 	}
+	else if ([itemIdentifier isEqualToString:SPMainToolbarERDiagram]) {
+		action = @selector(showERDiagram:);
+	}
 
 	if (action) {
 		[toolbarItem setTarget:self];
@@ -4272,6 +4301,9 @@ static BOOL isOSAtLeast10_14;
 
 	// Transfer: a database selected, nothing else on the window
 	if ([identifier isEqualToString:SPMainToolbarTransfer]) return [self _canShowTransfer];
+
+	// ER Diagram: as Database ▸ Show ER Diagram… (a database selected on a live connection)
+	if ([identifier isEqualToString:SPMainToolbarERDiagram]) return [[self database] length] && [mySQLConnection isConnected];
 
 	// Show console item
 	if ([identifier isEqualToString:SPMainToolbarShowConsole]) {
@@ -4383,11 +4415,17 @@ static BOOL isOSAtLeast10_14;
 	[queryScriptAutosaver invalidate];
 	if (queryScriptAutosaver) SPClear(queryScriptAutosaver);
 	queryScriptAutosaver = [[SPQueryScriptAutosaver alloc] initWithTextView:editor store:[SPQueryScriptStore sharedStore] key:key];
-	[queryScriptAutosaver loadIntoEmptyEditorUsing:^(NSString *script) {
-		[customQueryInstance doPerformLoadQueryService:script];
-		[editor setSelectedRange:NSMakeRange(0, 0)];
-		[editor scrollRangeToVisible:NSMakeRange(0, 0)];
-	}];
+	// Not retained by the blocks (MRR __block): the autosaver is invalidated, dropping replaceText, before this goes
+	__block SPCustomQuery *query = customQueryInstance;
+	__block SPTextView *queryEditor = editor;
+	void (^show)(NSString *) = ^(NSString *script) {
+		[query doPerformLoadQueryService:script];
+		[queryEditor setSelectedRange:NSMakeRange(0, 0)];
+		[queryEditor scrollRangeToVisible:NSMakeRange(0, 0)];
+	};
+	[queryScriptAutosaver loadIntoEmptyEditorUsing:show];
+	// A script sync wrote while the editor is unedited replaces its text the same way
+	[queryScriptAutosaver setReplaceText:show];
 }
 
 /// This connection's key for its saved Custom Query text: its favorite's, else (Quick Connect) its server details.
@@ -4409,6 +4447,9 @@ static BOOL isOSAtLeast10_14;
 
 - (void)parentTabDidClose
 {
+	// Its ER diagram windows (their loaders read on this tab's connection)
+	[SPERDiagramWindowController closeDiagramsOfOwner:self];
+
 	// An edit of the Custom Query editor not saved yet
 	[queryScriptAutosaver invalidate];
 
@@ -4486,6 +4527,8 @@ static BOOL isOSAtLeast10_14;
 	SPMoveTransferToolbarItemAfterQueryIfNeeded(mainToolbar, prefs);
 	// and, once, Users goes right after Transfer (added to a layout that lacks it)
 	SPPlaceUsersToolbarItemAfterTransferIfNeeded(mainToolbar, prefs);
+	// and, once, ER Diagram goes right after Users (a layout saved before it existed lacks it)
+	SPInsertERDiagramToolbarItemIfNeeded(mainToolbar, prefs);
 
 	// Compact title and toolbar layout, kept centered as the window resizes
 	[parentWindow sp_useExpandedCompactToolbar];
@@ -4703,6 +4746,7 @@ static BOOL isOSAtLeast10_14;
 		[connection setObject:[self host] forKey:@"host"];
 		[connection setObject:[self user] forKey:@"user"];
 		if([connectionController colorIndex] >= 0)                              [connection setObject:[NSNumber numberWithInteger:[connectionController colorIndex]] forKey:SPFavoriteColorIndexKey];
+		if([connectionController production])                                   [connection setObject:@YES forKey:SPFavoriteProductionKey];
 		if([connectionController port] && [[connectionController port] length]) [connection setObject:[NSNumber numberWithInteger:[[connectionController port] integerValue]] forKey:@"port"];
 		if([[self database] length])                                            [connection setObject:[self database] forKey:@"database"];
 
@@ -4863,6 +4907,7 @@ static BOOL isOSAtLeast10_14;
 	if ([connection objectForKey:@"host"])                 [connectionController setHost:[connection objectForKey:@"host"]];
 	if ([connection objectForKey:@"port"])                 [connectionController setPort:[NSString stringWithFormat:@"%ld", (long)[[connection objectForKey:@"port"] integerValue]]];
 	if ([connection objectForKey:SPFavoriteColorIndexKey]) [connectionController setColorIndex:[(NSNumber *)[connection objectForKey:SPFavoriteColorIndexKey] integerValue]];
+	[connectionController setProduction:[[connection objectForKey:SPFavoriteProductionKey] boolValue]];
 
 	// Set SSL details
 	if ([connection objectForKey:@"useSSL"])                            [connectionController setUseSSL:[[connection objectForKey:@"useSSL"] intValue]];

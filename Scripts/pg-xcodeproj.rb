@@ -2,13 +2,22 @@
 # Edits sequel-plus.xcodeproj for the PostgreSQL work. The only supported way to touch project.pbxproj.
 #
 #   ruby Scripts/pg-xcodeproj.rb setup               one-time (idempotent) wiring of PostgresKit + "Postgres Tests"
-#   ruby Scripts/pg-xcodeproj.rb add-app  <files...>  add sources to the "Sequel Plus" target (group Source/Postgres)
-#   ruby Scripts/pg-xcodeproj.rb add-test <files...>  add sources to the "Postgres Tests" target (group PostgresTests)
+#   ruby Scripts/pg-xcodeproj.rb add-app  [--group <path>] [--arc] <files...>
+#                                                     add sources to the "Sequel Plus" target (group Source/Postgres,
+#                                                     or <path>, e.g. Source/Sync); --arc compiles each .m/.mm with
+#                                                     -fobjc-arc (the app target is otherwise manual retain/release)
+#   ruby Scripts/pg-xcodeproj.rb add-test [--group <path>] <files...>
+#                                                     add sources to the "Postgres Tests" target (group PostgresTests,
+#                                                     or <path>)
 #   ruby Scripts/pg-xcodeproj.rb remove   <files...>  remove files from the project (every target's build phases
 #                                                     and their group); the files on disk are left alone
 #
 # File paths are relative to the repo root (e.g. Source/Postgres/SPPostgresFoo.m). Headers are added
-# to the group only; .m/.mm/.c files are added to the target's compile sources. Idempotent.
+# to the group only; .m/.mm/.c/.cpp/.swift files are added to the target's compile sources. Adding a .swift file to a
+# target also sets SWIFT_VERSION = 5.0 on its build configurations (Swift declarations reach Objective-C through the
+# generated "Sequel_Plus-Swift.h"). CLANG_ENABLE_MODULES is deliberately left off for the app: turning clang modules on
+# for the whole MRR code base breaks unrelated files (SPFileHandle.m's bundled zlib 1.2.4 header clashes with the SDK's
+# zlib module; messages to id stop finding AppKit methods), and the generated header doesn't need them. Idempotent.
 
 gem 'xcodeproj', '1.28.1'
 require 'xcodeproj'
@@ -30,7 +39,20 @@ def find_or_create_group(parent, name, path = nil)
   g
 end
 
-def add_files(project, target, group, files, compile)
+# The group at a slash-separated path from the main group (e.g. Source/Sync), created as needed.
+def group_at(project, path)
+  path.split('/').reject(&:empty?).inject(project.main_group) { |g, name| find_or_create_group(g, name) }
+end
+
+SWIFT_SETTINGS = { 'SWIFT_VERSION' => '5.0' }
+
+def enable_swift(target)
+  target.build_configurations.each do |c|
+    SWIFT_SETTINGS.each { |k, v| c.build_settings[k] = v unless c.build_settings[k] == v }
+  end
+end
+
+def add_files(project, target, group, files, compile, arc = false)
   files.each do |f|
     abs = File.expand_path(f, ROOT)
     abort "No such file: #{f}" unless File.exist?(abs)
@@ -38,10 +60,22 @@ def add_files(project, target, group, files, compile)
     ref = group.files.find { |x| x.real_path.to_s == abs } || group.new_file(abs)
     ref.set_source_tree('SOURCE_ROOT')
     ref.set_path(rel)
-    if compile && rel =~ /\.(m|mm|c|cpp)\z/
-      unless target.source_build_phase.files_references.include?(ref)
-        target.add_file_references([ref], target.name == TESTS ? '-fobjc-arc' : nil)
+    if compile && rel =~ /\.(m|mm|c|cpp|swift)\z/
+      objc = rel =~ /\.(m|mm)\z/
+      flags = objc && (target.name == TESTS || arc) ? '-fobjc-arc' : nil
+      bf = target.source_build_phase.files.find { |b| b.file_ref == ref }
+      if bf
+        # Already compiled: only add a missing -fobjc-arc (never strip flags someone set)
+        if flags
+          cur = (bf.settings || {})['COMPILER_FLAGS'].to_s
+          unless cur.split.include?(flags)
+            bf.settings = (bf.settings || {}).merge('COMPILER_FLAGS' => [cur, flags].reject(&:empty?).join(' '))
+          end
+        end
+      else
+        target.add_file_references([ref], flags)
       end
+      enable_swift(target) if rel.end_with?('.swift')
     end
   end
 end
@@ -225,25 +259,47 @@ X
   File.write(File.join(dir, "#{TESTS}.xcscheme"), xml)
 end
 
+# Pulls `--group <path>` and `--arc` out of ARGV; returns [group path or nil, arc?]
+def parse_options(args)
+  group = nil
+  arc = false
+  rest = []
+  until args.empty?
+    a = args.shift
+    case a
+    when '--group' then group = args.shift or abort '--group needs a path'
+    when '--arc' then arc = true
+    else rest << a
+    end
+  end
+  args.replace(rest)
+  [group, arc]
+end
+
 cmd = ARGV.shift
 project = Xcodeproj::Project.open(PROJ_PATH)
 case cmd
 when 'setup'
   setup(project)
 when 'add-app'
+  group_path, arc = parse_options(ARGV)
   abort 'no files' if ARGV.empty?
   app = project.targets.find { |t| t.name == APP }
-  add_files(project, app, find_or_create_group(project.main_group['Source'], 'Postgres'), ARGV, true)
+  group = group_path ? group_at(project, group_path) : find_or_create_group(project.main_group['Source'], 'Postgres')
+  add_files(project, app, group, ARGV, true, arc)
   project.save
 when 'add-test'
+  group_path, arc = parse_options(ARGV)
+  abort '--arc is implied for add-test' if arc
   abort 'no files' if ARGV.empty?
   t = project.targets.find { |x| x.name == TESTS } or abort 'run setup first'
-  add_files(project, t, find_or_create_group(project.main_group, 'PostgresTests'), ARGV, true)
+  group = group_path ? group_at(project, group_path) : find_or_create_group(project.main_group, 'PostgresTests')
+  add_files(project, t, group, ARGV, true)
   project.save
 when 'remove'
   abort 'no files' if ARGV.empty?
   remove_files(project, ARGV)
   project.save
 else
-  abort "usage: #{$0} setup | add-app <files...> | add-test <files...> | remove <files...>"
+  abort "usage: #{$0} setup | add-app [--group <path>] [--arc] <files...> | add-test [--group <path>] <files...> | remove <files...>"
 end

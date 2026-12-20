@@ -1,5 +1,65 @@
 # Changelog
 
+## Sequel Plus 2.0.8
+
+Upgrading from 2.0.7.
+
+- Version **2.0.8**.
+
+### MySQL and PostgreSQL: ER diagram
+- **Database ▸ Show ER Diagram…** opens a window with the selected database's tables (in a PostgreSQL tab, the selected schema's), each with its columns and their types, and a line for each foreign key: a crow's foot at the referencing column, a bar at the referenced one. **PK** and **FK** mark key columns. Views, PostgreSQL partitions and keys to another database or schema are left out.
+- The toolbar has an **ER Diagram** button right after **Users** that does the same. A toolbar layout you saved earlier gets it once; if you remove or move it with Customize Toolbar, that sticks.
+- Tables are laid out automatically: referenced tables to the left of the tables that reference them, tables without foreign keys after the rest. Drag a table to move it; **Arrange** lays them out again. Click a table to highlight its foreign keys.
+- **Find Table** jumps to a table by name. Zoom in and out, or **Zoom to Fit** to see the whole diagram. **Reload** reads the tables again.
+- **Export…** saves the diagram as a PNG (at double resolution) or a PDF, always light, without the selection.
+- The diagram is read in the background, so the tab stays usable. It is read-only: nothing is changed in the database. Closing the tab closes its diagram windows.
+
+### MySQL: Delete Database asks for the name
+- **Database ▸ Delete Database…** in a MySQL tab now asks you to type the database's name, as PostgreSQL's does. **Delete** stays disabled until the name matches exactly, and **Cancel** deletes nothing. It was a Delete / Cancel alert.
+
+### MySQL and PostgreSQL: mark a connection as production
+- The connection editor has a **Production** checkbox under the colour, on the Standard, Socket and SSH tabs, for MySQL and PostgreSQL favorites. It is saved with the favorite.
+- A production favorite shows a red **PRODUCTION** badge in the favorites list. While it is open, its tab is red, its name starts with "PRODUCTION · ", and a red PRODUCTION band with the connection's name runs under the title bar, so a production database is hard to mistake for a test one. Saved sessions keep the flag.
+- Sequel Plus for Android reads the same flag when it imports your favorites, so production connections arrive marked.
+- With a production connection open, the MySQL table list's **Filter** box stays in place under the PRODUCTION band (it was pushed out of view, and the table list shrank).
+- On a production connection, every change made in a data grid asks first: a row saved in MySQL's Content view, a cell saved in PostgreSQL's Content view, a row added or duplicated, and a cell saved in either app's Query results (from the cell, the field editor, a date or foreign key picker, or the value popover). The alert names the connection and the table and lists each change as old → new. **Cancel** is the default (Return and Escape), so nothing is written by a stray keypress; **Save** takes a click or ⌘S. After Cancel your edit stays: a MySQL row stays selected and being edited, a cell (or the field editor) opens again with what you typed, the value popover keeps its text, and a new PostgreSQL row stays to be finished. Deleting rows asks as before.
+
+### Sync favorites between your Macs and Sequel Plus for Android
+- **Settings ▸ Sync** signs this Mac in to Sequel Plus Sync. Sync is by invitation: enter your email, the invitation code you were emailed and a password to create the account, then sign in with the same email and password on your other Macs and in Sequel Plus for Android. Everything is encrypted with your account password before it leaves the Mac, so only you can read it.
+- After signing in you choose what syncs. **Favorites only** syncs your MySQL and PostgreSQL favorites with their Production mark, their groups (open or closed) and their order; passwords and SSH key files stay in this Mac's Keychain. **Favorites and passwords** also syncs the passwords and the SSH key files your favorites use, which then leave the Keychain; the pane warns that anyone who knows your account password can read them. The choice is the account's, so all your devices follow it.
+- Sequel Plus for Android reads and writes the same account: a favorite marked Production on one device is marked on the others, a group opened or closed in the favorites list on one is opened or closed on the others, and a favorite deleted on Android or another Mac is removed here too, also with **Favorites only**.
+- With **Favorites and passwords**, the **Default Keys** (Settings ▸ SSH Keys) are one list shared by your Macs and Sequel Plus for Android: a key added, removed or moved on one device is added, removed or moved on the others, with its passphrase. A key that arrives from another device is saved in Sequel Plus's own folder (never in `~/.ssh`) unless the same file is already there. The Favorites and passwords warning now names them.
+- **Sync query scripts** is off until you turn it on; it also syncs the Query editor's text of each favorite.
+- **Sync query favorites** is off until you turn it on (Settings ▸ Sync, and the choice shown after signing in): the Query tab's Favorites menu syncs with your other Macs and Sequel Plus for Android, MySQL's global favorites and PostgreSQL's each as their own list (favorites saved in a `.spf` file stay in it). Adding, editing, renaming, removing and reordering a favorite reach your other devices; the same favorite added on two devices becomes one; an edit wins over a removal elsewhere, and when the same favorite's query was edited on two devices the later edit wins and the other query is kept in Sync's Backups folder. Turning it off removes the favorites from the account, never from a device. Until the sync service takes query favorites, they wait without an error.
+- Changes made on this Mac are sent a few seconds after you make them (favorites, and query scripts when they sync), and at the next launch if the app quit first. **Auto sync** sets how often this Mac checks for changes from your other devices: every minute, 5 (the default), 10, 15 or 30 minutes, every hour, every 4 hours, every day, or Off; it is this Mac's own setting. **Sync Now** always syncs. The pane shows when the last sync was, lists your devices (any of them can be signed out from here), and lists passwords macOS wouldn't hand over without asking, with **Read from Keychain** to allow them.
+- Sync asks before it could lose anything. The first time a Mac with favorites joins an account that has some, it asks whether to **Merge** them, use this Mac's or use the account's. If a sync would delete more than 10 of your favorites, or more than a quarter of them, it lists them and asks first; **Keep Them** keeps them and puts them back on your other devices. The same goes the other way: if this Mac lost or removed that many favorites (an empty or missing favorites file included), it asks before removing them from all your devices; **Restore Them** brings them back from your account. A backup of your favorites, and of a query script about to be replaced, is made before sync changes them.
+- **Sign Out** keeps your favorites on this Mac and writes synced passwords back to the Keychain. SSH key files that came from your other devices stay in Sequel Plus's Data/Sync/Keys folder, because your favorites still use them. If macOS won't let Sequel Plus write a password back, Sign Out stops and says so, and the passwords stay in the sync store until you allow it.
+- If you forget your sync password, **Forgot password?** emails a code to set a new one. The synced data can't be recovered without the old password: the account starts empty, this Mac's favorites are synced to it again, and your other devices must sign in with the new password.
+- With **Favorites and passwords**, a favorite's SSH key file reaches Sequel Plus for Android again after an earlier Android version had cleared it in the account (the favorite showed Default keys there): when the account names no key for a favorite whose key is still on and whose key file this Mac can read, this Mac sends its key again. A key turned off on another device stays off.
+
+### Settings ▸ SSH Keys
+- A new **SSH Keys** pane keeps your SSH keys as copies in Sequel Plus's own folder, in two sections. **Default Keys**: the keys an SSH connection set to Default Keys tries, in order, before ssh's own keys in `~/.ssh` and the ssh-agent (which keep working as before). **Other Keys**: the keys a connection can choose that aren't tried by default. Each key shows the favorites that use it.
+- **Add…** (in either section) copies the private key files you choose into the folder; a `.pub` file or anything that isn't a private key is refused, and your original files are left as they are. Default Keys has **Remove**, **Move Up** / **Move Down**; Other Keys has **Remove** and **Make Default**; both have **Passphrase…**, which saves the key's passphrase in the Keychain so connecting doesn't ask for it. Removing a Default Key a favorite uses moves it to Other Keys; an Other Key a favorite uses can't be removed (the alert names the favorites). A key whose file is gone shows **Missing**.
+- Once, when this version first starts, your favorites' keys move into the folder: a favorite on `~/.ssh/id_rsa` is set to **Default Keys** and id_rsa becomes the first Default Key; a favorite on another key file uses a copy of it, as an Other Key. Saved key passphrases go with the copies, and your favorites are first saved as they were to `Favorites before SSH Keys.plist` (Sequel Plus's Data folder). Keys that arrive from your other devices are saved in the same folder.
+- A favorite's key that couldn't be read then (a key in iCloud Drive, which macOS lets Sequel Plus read only once you allow it) is copied in at a later launch, as soon as it can be read. Until then Settings ▸ SSH Keys lists those keys under Other Keys with **Copy Keys In…**, which copies them and points the favorites at the copies; for a key it can't read it asks you to choose that key's folder, which lets Sequel Plus read it.
+- The connection editor's SSH tab (MySQL and PostgreSQL) has an **SSH Key** pop-up under SSH Password (which now always shows): **Default Keys**, **No SSH key** (a password only: ssh uses no key, not even the ssh-agent's), your Default Keys and Other Keys by name (never their location), and **Manage SSH Keys…**, which opens Settings ▸ SSH Keys. A key file is no longer chosen there. **No SSH key** syncs with Sequel Plus for Android's No key (password only).
+
+### Settings
+- The Settings window is wider, so all its icons show in the toolbar (Sync, SSH Keys and others no longer hide behind the » menu). Each pane sits centred in it.
+
+### Table list
+- MySQL and PostgreSQL table sizes in the table list are written in B, KB, MB, GB and TB (MySQL showed KiB, MiB, GiB; PostgreSQL showed bytes and kB). PostgreSQL's Table Info sizes and the Reduce Storage results use the same units.
+
+### Value popover: Export as File…
+- The value popover (a cell's whole text, with Format JSON / XML / HTML) has **Export as File…** at the bottom left. It exports the text as shown, formatted or not, to a UTF-8 file. The export panel's **Format** menu picks JSON, XML, HTML or Plain Text; it starts on the format you last clicked, else on what the text looks like, and the file is named after the column. It only writes the file, never the database, so it is also there for values you can't edit.
+
+### PostgreSQL Content: a table keeps its filter
+- As in MySQL's Content view, a table you go back to in the same tab is shown as you left it: its filter rows as typed, the filter applied (the filter bar opens for it), its sort and its page. A filter or sort on a column the table no longer has is dropped. Following a foreign key link still opens its table with just the link's filter.
+
+### Data grid icons
+- The value popover icon and the foreign key picker icon have swapped: a TEXT or JSON cell's value icon is now the list (☰), and a foreign key cell's picker icon is now the document with a magnifying glass, in the Content and Query grids of MySQL and PostgreSQL.
+- On a text foreign key cell the value icon (☰) is now just right of the foreign key arrow, not left of it; the picker icon stays at the right edge. As in Sequel Plus for Android.
+
 ## Sequel Plus 2.0.7
 
 Upgrading from 2.0.6.

@@ -29,6 +29,7 @@
 //
 //  More info at <https://github.com/sequelpro/sequelpro>
 
+#import "SPSSHDefaultKeys.h"
 #import "SPKeychain.h"
 #import "SPAppController.h"
 #import "SPDatabaseDocument.h"
@@ -55,6 +56,8 @@
 #import <PSMTabBar/PSMTabBarControl.h>
 #import <Sparkle/Sparkle.h>
 #import "SPUpdateChecker.h"
+#import "SPSyncService.h"
+#import "SPSyncSheets.h"
 
 @interface SPAppController ()
 
@@ -154,6 +157,18 @@
 }
 
 /**
+ * Before files given at launch are opened (application:openFiles: runs before applicationDidFinishLaunching:)
+ */
+- (void)applicationWillFinishLaunching:(NSNotification *)notification
+{
+	// Favorites sync: a signed-in account in "Favorites and passwords" mode routes the app's password lookups to the sync
+	// store, so that's in place before a connection file opened at launch reads its password (not when hosting XCTest)
+	if (![[[NSProcessInfo processInfo] environment] objectForKey:@"XCTestConfigurationFilePath"]) {
+		[[SPSyncService sharedService] restore];
+	}
+}
+
+/**
  * Initialisation stuff after launch is complete
  */
 - (void)applicationDidFinishLaunching:(NSNotification *)notification
@@ -185,6 +200,33 @@
 	// Newer releases on GitHub, checked now and then (not when hosting XCTest)
 	if (![[[NSProcessInfo processInfo] environment] objectForKey:@"XCTestConfigurationFilePath"]) {
 		[[SPUpdateChecker sharedChecker] startAutomaticChecks];
+	}
+
+	// Favorites sync: restores a signed-in account and syncs at launch, every 5 minutes and after favorites are saved
+	// (never while hosting XCTest: tests build their own SPSyncService)
+	if (![[[NSProcessInfo processInfo] environment] objectForKey:@"XCTestConfigurationFilePath"]) {
+		// The engine's questions (first sync, a large deletion) as sheets on Settings ▸ Sync, else app-modal alerts
+		[SPSyncSheets installPresentersOnService:[SPSyncService sharedService]];
+		[[SPSyncService sharedService] start];
+
+		// Once: the favorites' SSH keys and the Default Keys are copied into Settings ▸ SSH Keys' own folder (a
+		// favorite on ~/.ssh/id_rsa is set to Default Keys); the change is saved, so it syncs like any edit
+		SPFavoritesController *favorites = [SPFavoritesController sharedFavoritesController];
+		NSDictionary *section = [favorites favoritesSectionCopy];
+		SPKeychain *keychain = [[[SPKeychain alloc] init] autorelease];
+		SPSSHDefaultKeys *sshKeys = [SPSSHDefaultKeys sharedKeys];
+		NSDictionary *migrated = [sshKeys migrateOnceWithFavoritesSection:section keychain:keychain];
+		// Then, at every launch, keys still outside the folder that can be read now (a key in iCloud Drive may not be
+		// readable until Settings ▸ SSH Keys' Copy Keys In… asks for it)
+		NSDictionary *converted = [sshKeys convertFavoritesSection:(migrated ?: section) keychain:keychain notCopied:NULL];
+		NSDictionary *changed = converted ?: migrated;
+		if (changed) {
+			// A copy of Favorites.plist as it was, next to the keys folder, before it's first changed
+			NSData *before = [favorites favoritesFileData];
+			NSString *backup = [[[sshKeys keysDirectory] stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Favorites before SSH Keys.plist"];
+			if (before && ![[NSFileManager defaultManager] fileExistsAtPath:backup]) [before writeToFile:backup atomically:YES];
+			if ([favorites replaceFavoritesSection:changed ifUnchangedSince:section]) [favorites saveFavorites];
+		}
 	}
 
 	// If no documents are open, open one (skipped when hosting XCTest: the default connection reads the Keychain, which can block on a prompt)

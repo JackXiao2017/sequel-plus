@@ -693,6 +693,13 @@
                                     <action selector="alterDatabase:" target="-1" id="1233"/>
                                 </connections>
                             </menuItem>
+                            <menuItem isSeparatorItem="YES" id="eRd-Sp-3Dg"/>
+                            <menuItem title="Show ER Diagram…" id="eRd-Mn-1Dg">
+                                <modifierMask key="keyEquivalentModifierMask"/>
+                                <connections>
+                                    <action selector="showERDiagram:" target="-1" id="eRd-Ac-2Dg"/>
+                                </connections>
+                            </menuItem>
                             <menuItem isSeparatorItem="YES" id="1079"/>
                             <menuItem title="Refresh Tables" keyEquivalent="r" id="1164">
                                 <modifierMask key="keyEquivalentModifierMask" control="YES" command="YES"/>

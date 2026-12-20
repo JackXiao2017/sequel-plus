@@ -28,6 +28,7 @@ typedef NS_ENUM(NSInteger, SPConnectionEngine) {
 @property (readwrite, retain) NSString *port;
 @property (readwrite, assign) NSInteger useSSL;
 @property (readwrite, assign) NSInteger colorIndex;
+@property (readwrite, assign) BOOL production;
 @property (readwrite, assign) NSInteger sslKeyFileLocationEnabled;
 @property (readwrite, retain) NSString *sslKeyFileLocation;
 @property (readwrite, assign) NSInteger sslCertificateFileLocationEnabled;
@@ -39,6 +40,8 @@ typedef NS_ENUM(NSInteger, SPConnectionEngine) {
 @property (readwrite, retain) NSString *sshPassword;
 @property (readwrite, assign) NSInteger sshKeyLocationEnabled;
 @property (readwrite, retain) NSString *sshKeyLocation;
+/// No SSH key (a password only).
+@property (readwrite, assign) NSInteger sshNoKey;
 @property (readwrite, retain) NSString *sshPort;
 
 /**

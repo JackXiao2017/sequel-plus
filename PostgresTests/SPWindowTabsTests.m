@@ -7,6 +7,10 @@
 #import "../Source/Postgres/SPPostgresConnector.h"
 #import "../Source/Postgres/SPPostgresFavorite.h"
 #import "../Source/Postgres/SPQueryScriptStore.h"
+#import "../Source/Postgres/SPPostgresNameSheet.h"
+#import "../Source/ERDiagram/SPERDiagram.h"
+#import "../Source/ERDiagram/SPERDiagramView.h"
+#import "../Source/ERDiagram/SPERDiagramWindowController.h"
 #import <objc/runtime.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -1103,6 +1107,103 @@ static NSUInteger SPToggleConsoleCount = 0;
 	XCTAssertTrue([log containsString:@"postgresReplaceConnectionTabWithDocument:"], @"%@", log);
 	XCTAssertEqualObjects([self.controller tabDocuments], @[mysql]);
 	XCTAssertNil(replacement.parentWindow);
+}
+
+/// A MySQL tab's Database ▸ Delete Database… asks for the database's name, as PostgreSQL's does: the Delete button is
+/// enabled only by the exact name, Cancel deletes nothing, and only the typed name drops the database.
+- (void)testMySQLDeleteDatabaseNeedsTheTypedName
+{
+	id mysql = [self addMySQLTab];
+	[mysql setValue:@"shop" forKey:@"selectedDatabase"];
+	NSPopUpButton *chooser = [mysql valueForKey:@"chooseDatabaseButton"];
+	[chooser removeAllItems];
+	[chooser addItemsWithTitles:@[@"Choose Database...", @"shop"]];
+	[chooser selectItemAtIndex:1];
+
+	// Counts the drop instead of sending it (the tab isn't connected)
+	__block NSUInteger drops = 0;
+	Method drop = class_getInstanceMethod(NSClassFromString(@"SPDatabaseDocument"), NSSelectorFromString(@"_removeDatabase"));
+	XCTAssertTrue(drop != NULL);
+	IMP originalDrop = method_setImplementation(drop, imp_implementationWithBlock(^(id doc) { drops++; }));
+	[self addTeardownBlock:^{
+		method_setImplementation(drop, originalDrop);
+		if ([SPPostgresNameSheet currentSheet]) [[SPPostgresNameSheet currentSheet] cancel:nil];
+	}];
+
+	[mysql performSelector:@selector(removeDatabase:) withObject:nil];
+	SPPostgresNameSheet *sheet = [SPPostgresNameSheet currentSheet];
+	XCTAssertNotNil(sheet, @"the typed-name sheet, not a Delete / Cancel alert");
+	XCTAssertTrue([sheet.messageLabel.stringValue containsString:@"shop"]);
+	XCTAssertFalse(sheet.actionButton.isEnabled);
+	for (NSString *wrong in @[@"sho", @"SHOP", @"shop2"]) {
+		sheet.nameField.stringValue = wrong;
+		[sheet controlTextDidChange:[NSNotification notificationWithName:NSControlTextDidChangeNotification object:sheet.nameField]];
+		XCTAssertFalse(sheet.actionButton.isEnabled, @"%@", wrong);
+	}
+	[sheet cancel:nil];
+	XCTAssertNil([SPPostgresNameSheet currentSheet]);
+	XCTAssertEqual(drops, 0u, @"Cancel");
+
+	[mysql performSelector:@selector(removeDatabase:) withObject:nil];
+	sheet = [SPPostgresNameSheet currentSheet];
+	sheet.nameField.stringValue = @"shop";
+	[sheet controlTextDidChange:[NSNotification notificationWithName:NSControlTextDidChangeNotification object:sheet.nameField]];
+	XCTAssertTrue(sheet.actionButton.isEnabled);
+	[sheet performAction:nil];
+	XCTAssertEqual(drops, 1u, @"the typed name");
+}
+
+/// A MySQL tab's Database ▸ Show ER Diagram…: the selected database's tables, read off the main thread on the tab's
+/// connection (the throwaway docker container sp-mysql8, 127.0.0.1:55438; skipped when it isn't running; the test's own
+/// database sp_erd_tab is created and dropped here). The tab closing closes the window.
+- (void)testMySQLShowERDiagram
+{
+	id connection = [[NSClassFromString(@"SPMySQLConnection") alloc] init];
+	[connection setValue:@"127.0.0.1" forKey:@"host"];
+	[connection setValue:@55438 forKey:@"port"];
+	[connection setValue:@"root" forKey:@"username"];
+	[connection setValue:@"sptest" forKey:@"password"];
+	[connection setValue:@5 forKey:@"timeout"];
+	if (![[connection valueForKey:@"connect"] boolValue]) { XCTSkip(@"no MySQL test server on 127.0.0.1:55438 (docker sp-mysql8)"); }
+	void (^run)(NSString *) = ^(NSString *sql) {
+		[connection performSelector:@selector(queryString:) withObject:sql];
+		XCTAssertFalse([[connection valueForKey:@"queryErrored"] boolValue], @"%@: %@", sql, [connection valueForKey:@"lastErrorMessage"]);
+	};
+	run(@"DROP DATABASE IF EXISTS sp_erd_tab");
+	run(@"CREATE DATABASE sp_erd_tab");
+	run(@"CREATE TABLE sp_erd_tab.parent (id INT PRIMARY KEY)");
+	run(@"CREATE TABLE sp_erd_tab.child (id INT PRIMARY KEY, parent_id INT, FOREIGN KEY (parent_id) REFERENCES sp_erd_tab.parent (id))");
+	[self addTeardownBlock:^{
+		[connection performSelector:@selector(queryString:) withObject:@"DROP DATABASE IF EXISTS sp_erd_tab"];
+		[connection performSelector:@selector(disconnect)];
+	}];
+
+	id mysql = [self addMySQLTab];
+	[mysql setValue:connection forKey:@"mySQLConnection"];
+	[mysql setValue:@"sp_erd_tab" forKey:@"selectedDatabase"];
+	[mysql setValue:@YES forKey:@"_isConnected"];
+	NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"Show ER Diagram…" action:NSSelectorFromString(@"showERDiagram:") keyEquivalent:@""];
+	XCTAssertTrue([mysql validateMenuItem:item]);
+
+	[mysql performSelector:NSSelectorFromString(@"showERDiagram:") withObject:nil];
+	XCTAssertEqual([SPERDiagramWindowController openControllers].count, 1u);
+	SPERDiagramWindowController *diagram = [SPERDiagramWindowController openControllers].firstObject;
+	XCTAssertEqualObjects(diagram.key, @"sp_erd_tab");
+	XCTAssertEqualObjects(diagram.window.title, @"ER Diagram — sp_erd_tab");
+	NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:20];
+	while (diagram.isLoading && [deadline timeIntervalSinceNow] > 0) [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+	XCTAssertEqualObjects([diagram.diagramView.diagram.tables valueForKey:@"name"], (@[@"child", @"parent"]), @"%@", diagram.statusLabel.stringValue);
+	XCTAssertEqualObjects(diagram.statusLabel.stringValue, @"2 tables, 1 foreign key");
+
+	// The tab closing closes it (the tab's connection is the test's: the tab mustn't keep it)
+	[mysql setValue:nil forKey:@"mySQLConnection"];
+	[mysql setValue:@NO forKey:@"_isConnected"];
+	[[self tabView] removeTabViewItem:[[self tabView] tabViewItemAtIndex:0]];
+	XCTAssertEqual([SPERDiagramWindowController openControllers].count, 0u);
+
+	// Without a database: disabled
+	id other = [self addMySQLTab];
+	XCTAssertFalse([other validateMenuItem:item]);
 }
 
 @end

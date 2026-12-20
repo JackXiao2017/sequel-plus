@@ -28,6 +28,7 @@
 //
 //  More info at <https://github.com/sequelpro/sequelpro>
 
+#include <TargetConditionals.h>
 
 typedef enum {
 	SPMySQLResultFieldAsUnhandled    = 0,
@@ -48,7 +49,12 @@ typedef enum {
 	// Number of fields in the result set, and the field names and information
 	NSUInteger numberOfFields;
 	struct st_mysql_field *fieldDefinitions;
+#if TARGET_OS_IPHONE
+	// iPadOS: Swift's bridging header is compiled with ARC, which needs the ownership spelled out (no-op under MRC)
+	__unsafe_unretained NSString **fieldNames;
+#else
 	NSString **fieldNames;
+#endif
 	
 	// Number of rows in the result set and an internal data position counter
 	unsigned long long numberOfRows;

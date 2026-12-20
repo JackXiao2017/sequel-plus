@@ -36,11 +36,14 @@ __attribute__((visibility("default")))
 - (NSView *)view;
 
 /// Shows the rows of schema.table from the first page, unfiltered and unsorted. A nil table empties the grid.
+/// As MySQL's Content view, a table shown before in this view comes back as it was left: its filter rows as typed, the
+/// filter applied (the filter bar shown for it, its preference unchanged), its sort and its page; filters and a sort on
+/// columns it no longer has are dropped.
 /// If the rows can't be loaded the error is shown and the grid is empty (only Refresh, to retry, is enabled).
 - (void)showTable:(NSString *)table inSchema:(NSString *)schema;
 
 /**
- * As -showTable:inSchema:, starting with theFilter instead of no filter: the filter bar is shown (without changing its
+ * As -showTable:inSchema:, starting with theFilter instead of no filter or the table's remembered state: the filter bar is shown (without changing its
  * preference) holding it, and the first page is the rows it matches. A filter on a column the table doesn't have is
  * dropped. The Content view's foreign key links open their table this way.
  */
@@ -137,6 +140,10 @@ __attribute__((visibility("default")))
 /// block that stays valid until it is called, so a presenter may store it (copying or retaining it is not needed).
 /// nil (the default) shows a sheet on the view's window.
 @property (copy) void (^confirmationPresenter)(NSAlert *alert, void (^completion)(BOOL confirmed));
+
+/// The connection's name while it is a production connection, else nil (the tab's -productionBannerName): a cell's
+/// save, Add, Duplicate and a new row's insert then ask first (SPProductionWriteConfirmation); Cancel writes nothing.
+@property (copy) NSString *(^productionNameProvider)(void);
 
 /// Edits a cell in a sheet (edit mode on): value is the cell's text (NULL as the NULL placeholder); editable is NO for
 /// cells that can't be edited (the sheet then only shows the value). Call completion once with the new value (an

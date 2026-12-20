@@ -238,6 +238,9 @@ static SPValuePopover *SPCurrentValuePopover = nil;
 	SPValueGutterView *_gutter;
 	NSArray<NSValue *> *_foldRegions;      // what can be folded, by start (only with a format clicked)
 	NSMutableArray<NSValue *> *_folded;    // the folded ones
+	NSButton *_exportButton;
+	NSURL *(^_fileChooser)(NSString *, NSString *);
+	NSSavePanel *_savePanel; // while Export as File's panel runs (not retained)
 }
 
 @synthesize closed = _closed;
@@ -256,6 +259,8 @@ static SPValuePopover *SPCurrentValuePopover = nil;
 @synthesize revertButton = _revertButton;
 @synthesize saveButton = _saveButton;
 @synthesize cancelButton = _cancelButton;
+@synthesize exportButton = _exportButton;
+@synthesize fileChooser = _fileChooser;
 @synthesize busy = _busy;
 
 #pragma mark - Setup
@@ -300,6 +305,7 @@ static SPValuePopover *SPCurrentValuePopover = nil;
 	[_saver release];
 	[_closed release];
 	[_discardConfirmer release];
+	[_fileChooser release];
 	[_contentView release];
 	[_undoManager removeAllActions];
 	[_undoManager release];
@@ -417,6 +423,8 @@ static SPValuePopover *SPCurrentValuePopover = nil;
 	[_saveButton setKeyEquivalent:@"\r"];
 	[_saveButton setKeyEquivalentModifierMask:NSEventModifierFlagCommand];
 	[_saveButton setHidden:(_saver == nil)];
+	_exportButton = [self _buttonWithTitle:NSLocalizedString(@"Export as File…", @"value popover: export the text to a file") action:@selector(exportToFile)];
+	[_exportButton setToolTip:NSLocalizedString(@"Export the text as shown to a JSON, XML, HTML or text file", @"value popover: Export as File tooltip")];
 	SPValuePopoverResizeHandle *handle = [[[SPValuePopoverResizeHandle alloc] initWithFrame:NSMakeRect(0, 0, 12, 12)] autorelease];
 	[handle setTranslatesAutoresizingMaskIntoConstraints:NO];
 	SPValuePopover *weakSelf = self; // the content view (and handle) never outlive the popover
@@ -425,8 +433,9 @@ static SPValuePopover *SPCurrentValuePopover = nil;
 		weakSelf.contentSize = NSMakeSize(size.width + delta.width, size.height + delta.height);
 	}];
 
-	NSStackView *bottom = [NSStackView stackViewWithViews:@[_errorField, _spinner, _cancelButton, _saveButton]];
+	NSStackView *bottom = [NSStackView stackViewWithViews:@[_exportButton, _errorField, _spinner, _cancelButton, _saveButton]];
 	[bottom setSpacing:8];
+	[bottom setCustomSpacing:12 afterView:_exportButton];
 	[bottom setTranslatesAutoresizingMaskIntoConstraints:NO];
 
 	[_contentView addSubview:top];
@@ -887,6 +896,109 @@ static SPValuePopover *SPCurrentValuePopover = nil;
 	_saver(text, [[done copy] autorelease]);
 }
 
+#pragma mark - Export as File
+
+static NSString *SPValueFileExtension(SPValueFormat format)
+{
+	switch (format) {
+		case SPValueFormatJSON: return @"json";
+		case SPValueFormatXML: return @"xml";
+		case SPValueFormatHTML: return @"html";
+	}
+	return @"txt";
+}
+
+/// The panel's one allowed extension (the file-type API: no UniformTypeIdentifiers framework to link).
+static void SPValueSetPanelExtension(NSSavePanel *panel, NSString *extension)
+{
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+	[panel setAllowedFileTypes:@[extension]];
+#pragma clang diagnostic pop
+}
+
+- (NSString *)suggestedFileExtension
+{
+	if (_colored) return SPValueFileExtension(_colorFormat);
+	NSString *text = [_textView string] ?: @"";
+	NSString *head = [[text substringToIndex:MIN([text length], (NSUInteger)4096)] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	if ([head hasPrefix:@"{"] || [head hasPrefix:@"["]) return @"json";
+	if ([head hasPrefix:@"<"]) {
+		NSString *lower = [head lowercaseString];
+		if ([lower hasPrefix:@"<!doctype html"] || [lower rangeOfString:@"<html"].location != NSNotFound) return @"html";
+		return @"xml";
+	}
+	return @"txt";
+}
+
+- (NSString *)_suggestedFileName:(NSString *)extension
+{
+	NSCharacterSet *unsafe = [NSCharacterSet characterSetWithCharactersInString:@"/:\\"];
+	NSString *base = [[[_columnName componentsSeparatedByCharactersInSet:unsafe] componentsJoinedByString:@"-"] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	if (![base length] || [base hasPrefix:@"."]) base = [NSString stringWithFormat:@"value%@", base];
+	return [base stringByAppendingPathExtension:extension];
+}
+
+/// The save panel, with a Format menu that changes the file's extension. Modal; the popover stays open meanwhile.
+- (NSURL *)_runSavePanelWithName:(NSString *)name extension:(NSString *)extension
+{
+	NSArray<NSString *> *extensions = @[@"json", @"xml", @"html", @"txt"];
+	NSArray<NSString *> *titles = @[@"JSON", @"XML", @"HTML", NSLocalizedString(@"Plain Text", @"value popover: export as plain text")];
+	NSSavePanel *panel = [NSSavePanel savePanel];
+	[panel setNameFieldStringValue:name];
+	[panel setTitle:NSLocalizedString(@"Export as File", @"value popover: export panel title")];
+	[panel setPrompt:NSLocalizedString(@"Export", @"value popover: export panel button")];
+	[panel setCanCreateDirectories:YES];
+	[panel setExtensionHidden:NO];
+	SPValueSetPanelExtension(panel, extension);
+
+	NSPopUpButton *formats = [[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 160, 26) pullsDown:NO] autorelease];
+	[formats addItemsWithTitles:titles];
+	[formats selectItemAtIndex:MAX(0, (NSInteger)[extensions indexOfObject:extension])];
+	NSTextField *label = [NSTextField labelWithString:NSLocalizedString(@"Format:", @"value popover: export panel format label")];
+	NSStackView *accessory = [NSStackView stackViewWithViews:@[label, formats]];
+	[accessory setEdgeInsets:NSEdgeInsetsMake(8, 12, 8, 12)];
+	[panel setAccessoryView:accessory];
+	for (NSUInteger i = 0; i < [extensions count]; i++) [[formats itemAtIndex:(NSInteger)i] setRepresentedObject:extensions[i]];
+	[formats setTarget:self];
+	[formats setAction:@selector(_saveFormatChanged:)];
+
+	NSPopoverBehavior behavior = [_popover behavior];
+	if (_popover) [_popover setBehavior:NSPopoverBehaviorApplicationDefined]; // a transient popover would close
+	_savePanel = panel;
+	NSModalResponse response = [panel runModal];
+	_savePanel = nil;
+	if (_popover) [_popover setBehavior:behavior];
+	return response == NSModalResponseOK ? [panel URL] : nil;
+}
+
+/// The save panel's Format menu: the file's type and the name's extension follow it.
+- (void)_saveFormatChanged:(NSPopUpButton *)sender
+{
+	NSString *chosen = [[sender selectedItem] representedObject];
+	if (!_savePanel || ![chosen isKindOfClass:[NSString class]]) return;
+	SPValueSetPanelExtension(_savePanel, chosen);
+	NSString *current = [[_savePanel nameFieldStringValue] stringByDeletingPathExtension];
+	[_savePanel setNameFieldStringValue:[current stringByAppendingPathExtension:chosen]];
+}
+
+- (void)exportToFile
+{
+	if (_finished || _busy) return;
+	NSString *extension = [self suggestedFileExtension];
+	NSString *name = [self _suggestedFileName:extension];
+	NSString *text = [[[_textView string] copy] autorelease] ?: @"";
+	NSURL *url = _fileChooser ? _fileChooser(name, extension) : [self _runSavePanelWithName:name extension:extension];
+	if (!url) return;
+	NSError *error = nil;
+	if ([text writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:&error]) {
+		[self _showError:nil];
+	} else {
+		[self _showError:[NSString stringWithFormat:NSLocalizedString(@"Couldn't save the file: %@", @"value popover: writing the file failed (reason)"), [error localizedDescription] ?: @""]];
+	}
+	if (_popover) [[_contentView window] makeFirstResponder:_textView];
+}
+
 #pragma mark - Buttons
 
 - (void)_updateButtons
@@ -897,6 +1009,7 @@ static SPValuePopover *SPCurrentValuePopover = nil;
 	[_xmlButton setEnabled:idle];
 	[_htmlButton setEnabled:idle];
 	[_compactButton setEnabled:idle && _hasLastFormat];
+	[_exportButton setEnabled:!_busy && !_finished];
 	[_revertButton setEnabled:idle && changed];
 	[_saveButton setEnabled:idle && changed && _saver != nil];
 	[_textView setEditable:(_saver != nil) && !_busy && !_saving];
